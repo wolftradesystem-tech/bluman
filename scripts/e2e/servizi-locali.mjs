@@ -6,8 +6,8 @@
 // Serve dove Docker non c'è o non deve esserci: il runner «ci» esegue il codice delle PR di un
 // repo pubblico, e dargli Docker vorrebbe dire dargli la macchina. Qui tutto gira con l'utente che
 // lancia, senza privilegi: Postgres è quello installato sulla macchina (servono solo i suoi
-// programmi, `initdb` e `pg_ctl`), con una cartella dati nuova a ogni avvio dentro la cartella
-// temporanea; la posta è `posta-di-prova.mjs`.
+// programmi, `initdb` e `pg_ctl`), con una cartella dati nuova a ogni avvio (nella cartella
+// temporanea, o in E2E_SERVIZI_DIR); la posta è `posta-di-prova.mjs`.
 //
 // Tocca solo ciò che ha creato: il Postgres di QUELLA cartella dati (`pg_ctl -D`) e il processo
 // scritto nel SUO file pid. Ascolta solo su localhost. La porta del database è la stessa di
@@ -20,7 +20,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const PORTA_DB = /^\d{2,5}$/.test(process.env.E2E_DB_PORT || '') ? process.env.E2E_DB_PORT : '5433';
-const BASE = path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'bluman-e2e-servizi');
+// In CI la cartella è una sola per tutti i runner del PC (E2E_SERVIZI_DIR): così chi parte ferma
+// anche i servizi lasciati accesi da una corsa interrotta su un altro runner.
+const BASE = process.env.E2E_SERVIZI_DIR || path.join(os.tmpdir(), 'bluman-e2e-servizi');
 const DATI_PG = path.join(BASE, 'pg');
 const PID_POSTA = path.join(BASE, 'posta.pid');
 const QUI = path.dirname(fileURLToPath(import.meta.url));
@@ -33,7 +35,7 @@ function fallisci(messaggio) {
 }
 
 /** Dove stanno `initdb` e `pg_ctl`: nel PATH, o nelle cartelle in cui li mettono Debian e Ubuntu. */
-function cartellaPostgres() {
+function cartellaPostgres({ obbligatorio = true } = {}) {
   if (spawnSync('pg_ctl', ['--version'], { stdio: 'ignore' }).status === 0) return '';
   const radice = '/usr/lib/postgresql';
   const versioni = existsSync(radice) ? readdirSync(radice).sort((a, b) => Number(b) - Number(a)) : [];
@@ -41,6 +43,7 @@ function cartellaPostgres() {
     const bin = path.join(radice, versione, 'bin');
     if (existsSync(path.join(bin, 'pg_ctl'))) return bin;
   }
+  if (!obbligatorio) return null;
   return fallisci(
     'Postgres non è installato su questa macchina (cerco `pg_ctl` nel PATH e in /usr/lib/postgresql). ' +
       'Su Debian/Ubuntu: sudo apt-get install -y postgresql',
@@ -70,8 +73,9 @@ async function attendiPorta(porta, cosa) {
 
 function ferma({ silenzioso = false } = {}) {
   if (existsSync(path.join(DATI_PG, 'PG_VERSION'))) {
-    const bin = cartellaPostgres();
-    spawnSync(path.join(bin, 'pg_ctl'), ['-D', DATI_PG, '-m', 'immediate', '-w', 'stop'], { stdio: 'ignore' });
+    // Senza Postgres installato non c'è niente da fermare: si butta via solo la cartella.
+    const bin = cartellaPostgres({ obbligatorio: false });
+    if (bin !== null) spawnSync(path.join(bin, 'pg_ctl'), ['-D', DATI_PG, '-m', 'immediate', '-w', 'stop'], { stdio: 'ignore' });
   }
   if (existsSync(PID_POSTA)) {
     const pid = Number(readFileSync(PID_POSTA, 'utf8').trim());

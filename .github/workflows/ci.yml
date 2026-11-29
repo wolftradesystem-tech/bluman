@@ -176,17 +176,16 @@ jobs:
   # Si accendono con la variabile del repo E2E_IN_CI=si, da mettere quando il runner ha Postgres
   # e le librerie del browser (docs/adozione-standard.md): prima, ogni PR sensibile sarebbe rossa.
   # Uno alla volta su tutto il PC: le porte di localhost (database, posta, 3000, 5173) sono in
-  # comune fra i runner.
+  # comune fra i runner. La fila è un lucchetto su file (flock) e non `concurrency`, che tiene un
+  # solo job in attesa e annulla gli altri: un E2E annullato farebbe rosso `test` senza un difetto.
   e2e:
     needs: dove
     if: >-
       github.repository == 'wolftradesystem-tech/bluman' && needs.dove.outputs.livello == 'sensibile'
       && (vars.E2E_IN_CI == 'si' || inputs.e2e == true)
     runs-on: ${{ fromJSON(needs.dove.outputs.runner) }}
-    timeout-minutes: 30
-    concurrency:
-      group: e2e-porte-del-pc
-      cancel-in-progress: false
+    # Dentro ci sta anche l'attesa del proprio turno (al più 40 minuti).
+    timeout-minutes: 60
     env:
       E2E_SENZA_DOCKER: "1"
       # Non la 5433: sul PC può essere del database di prova di chi lavora a mano, o di un altro progetto.
@@ -210,13 +209,18 @@ jobs:
       # Il browser resta sul disco del runner (~/.cache/ms-playwright): si scarica una volta per versione.
       - name: browser di Playwright
         run: npx --no-install playwright install chromium
-      - name: Postgres e posta di prova
-        run: node scripts/e2e/servizi-locali.mjs avvia
-      - name: E2E
-        run: npm run test:e2e
-      - name: ferma Postgres e posta di prova
-        if: always()
-        run: node scripts/e2e/servizi-locali.mjs ferma
+      # Un passo solo: il lucchetto vale finché vive questa shell, e si libera da solo anche se il
+      # job viene interrotto. I servizi stanno in una cartella comune ai runner (stesso utente),
+      # così chi parte dopo ferma anche ciò che una corsa interrotta ha lasciato acceso.
+      - name: E2E (uno alla volta sul PC)
+        run: |
+          export E2E_SERVIZI_DIR="$HOME/.bluman-e2e-servizi"
+          exec 9>"$HOME/.bluman-e2e.lucchetto"
+          echo "aspetto il mio turno…"
+          flock -w 2400 9 || { echo "::error::Dopo 40 minuti un'altra corsa E2E tiene ancora il lucchetto ($HOME/.bluman-e2e.lucchetto): non è un difetto di questa PR, va rilanciata."; exit 1; }
+          trap 'node scripts/e2e/servizi-locali.mjs ferma' EXIT
+          node scripts/e2e/servizi-locali.mjs avvia
+          npm run test:e2e
 
   # Il riassunto delle prove, col nome che aspettano automerge.sh e deploy.yml.
   # Verde solo se il livello è stato letto e le prove del livello sono verdi
