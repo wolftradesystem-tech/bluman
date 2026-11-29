@@ -206,18 +206,19 @@ jobs:
       - run: npx --no-install prisma generate
       - run: npm ci
         working-directory: frontend
-      # Il browser resta sul disco del runner (~/.cache/ms-playwright): si scarica una volta per versione.
+      # Il browser resta sul disco del runner (~/.cache/ms-playwright, uno per runner): si scarica una volta per versione.
       - name: browser di Playwright
         run: npx --no-install playwright install chromium
       # Un passo solo: il lucchetto vale finché vive questa shell, e si libera da solo anche se il
-      # job viene interrotto. I servizi stanno in una cartella comune ai runner (stesso utente),
-      # così chi parte dopo ferma anche ciò che una corsa interrotta ha lasciato acceso.
+      # job viene interrotto. Lucchetto e servizi stanno in /tmp, che è di tutti i runner del PC
+      # (ognuno ha una HOME sua: misurato il 29/11), così chi parte dopo ferma anche ciò che una
+      # corsa interrotta ha lasciato acceso.
       - name: E2E (uno alla volta sul PC)
         run: |
-          export E2E_SERVIZI_DIR="$HOME/.bluman-e2e-servizi"
-          exec 9>"$HOME/.bluman-e2e.lucchetto"
+          export E2E_SERVIZI_DIR=/tmp/bluman-e2e-servizi
+          exec 9>/tmp/bluman-e2e.lucchetto
           echo "aspetto il mio turno…"
-          flock -w 2400 9 || { echo "::error::Dopo 40 minuti un'altra corsa E2E tiene ancora il lucchetto ($HOME/.bluman-e2e.lucchetto): non è un difetto di questa PR, va rilanciata."; exit 1; }
+          flock -w 2400 9 || { echo "::error::Dopo 40 minuti un'altra corsa E2E tiene ancora il lucchetto (/tmp/bluman-e2e.lucchetto): non è un difetto di questa PR, va rilanciata."; exit 1; }
           trap 'node scripts/e2e/servizi-locali.mjs ferma' EXIT
           node scripts/e2e/servizi-locali.mjs avvia
           npm run test:e2e
