@@ -142,16 +142,28 @@ I sei flussi:
   (`AMBIENTE_E2E.databaseUrl`, cablato su localhost): l'API restituisce il testo decifrato e non
   può dire com'è conservato.
 
-## Senza Docker
+## Senza Docker, e in CI
 
-Dove Docker non c'è (una sessione cloud, un runner isolato) la preparazione accetta
-`E2E_SENZA_DOCKER=1`: salta i due container e usa il Postgres e la casella di prova che chi lancia
-ha già in ascolto sulle stesse porte di localhost (5433 o `E2E_DB_PORT`; 1025 e 8025). Tutto il
-resto è uguale: l'URL del database resta cablato su localhost, le migrazioni e i seed sono gli stessi.
+Dove Docker non c'è (il runner «ci», una sessione cloud) i due servizi li avvia
+`scripts/e2e/servizi-locali.mjs`, senza privilegi: il Postgres installato sulla macchina, su una
+cartella dati nuova a ogni avvio dentro la cartella temporanea, e `posta-di-prova.mjs`, una casella
+in memoria con il poco dell'API di Mailpit che gli helper usano. Poi la preparazione va lanciata con
+`E2E_SENZA_DOCKER=1`, che salta solo i container: l'URL del database resta cablato su localhost,
+migrazioni e seed sono gli stessi.
 
 ```bash
+node scripts/e2e/servizi-locali.mjs avvia
 E2E_SENZA_DOCKER=1 npm run test:e2e
+node scripts/e2e/servizi-locali.mjs ferma    # ferma tutto e butta via il database
 ```
+
+Serve Postgres installato (`sudo apt-get install -y postgresql` su Debian/Ubuntu: bastano i suoi
+programmi, il servizio di sistema non viene usato) e un utente che non sia root. Lo script tocca solo
+ciò che ha creato: il Postgres di quella cartella dati e il processo scritto nel suo file pid.
+
+In CI li lancia il job `e2e` di `ci.yml`: solo sulle PR di livello sensibile, solo nel fork, uno alla
+volta, con il database sulla porta 5544. È acceso dalla variabile del repo `E2E_IN_CI=si`; a mano si
+prova con «Run workflow» su `ci` spuntando `e2e`.
 
 ## Pulizia
 

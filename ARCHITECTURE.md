@@ -29,7 +29,7 @@ browser ──► frontend React 19 + Vite (frontend/)
 | Frontend | `frontend/src/pages/`, `components/`, `api/client.ts` | pagine per modulo, portale cliente, aiuto in-app |
 | Posta dei clienti | `src/routes/posta*.ts`, `src/services/posta*.ts`, `src/scripts/raccogliPosta.ts` | accentratore delle mail: legge in sola lettura le caselle collegate (di raccolta, o dei clienti), attribuisce i messaggi ai clienti, li mostra in `/posta`; giro a intervalli dentro il processo dell'API |
 | Relay email | `api/send-email.ts` | funzione serverless su Vercel (invio a nome dello studio) |
-| Prove | `src/**/*.test.ts` (159 file), `frontend/src/**/*.test.tsx` (56), `e2e/` (Playwright, non in CI) | la suite backend non vuole un DB (`vitest.setup.ts`); misurato 17/11 |
+| Prove | `src/**/*.test.ts` (159 file), `frontend/src/**/*.test.tsx` (56), `e2e/` (Playwright; in CI sul livello sensibile, job `e2e`) | la suite backend non vuole un DB (`vitest.setup.ts`); misurato 17/11 |
 
 ## Flussi principali
 - **Fattura → SdI**: `src/routes/contabilitaFatture.ts` → `fatturaEngine.ts` (importi in centesimi) → `sdiXmlGenerator.ts` → `sdiService.ts`; stato e numerazione per anno dal DB.

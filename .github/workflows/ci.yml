@@ -20,6 +20,11 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      e2e:
+        description: "Lancia anche gli E2E (Playwright), anche se E2E_IN_CI non è «si»: serve a provare il runner"
+        type: boolean
+        default: false
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -163,11 +168,61 @@ jobs:
             if [[ -n "$sempre" ]]; then npx vitest run $sempre --reporter=dot; fi
           fi
 
+  # Gli E2E (Playwright, e2e/README.md): i flussi che fermano lo studio e i clienti, nel browser,
+  # su un database usa-e-getta. Solo sul livello sensibile (mattia, 29/11) e solo nel fork: nel
+  # repo del titolare costerebbero minuti suoi. Senza Docker, che il runner «ci» non ha e non deve
+  # avere (esegue il codice delle PR): Postgres è quello installato nella distribuzione, avviato
+  # senza privilegi da scripts/e2e/servizi-locali.mjs su una cartella nuova a ogni corsa.
+  # Si accendono con la variabile del repo E2E_IN_CI=si, da mettere quando il runner ha Postgres
+  # e le librerie del browser (docs/adozione-standard.md): prima, ogni PR sensibile sarebbe rossa.
+  # Uno alla volta su tutto il PC: le porte di localhost (database, posta, 3000, 5173) sono in
+  # comune fra i runner.
+  e2e:
+    needs: dove
+    if: >-
+      github.repository == 'wolftradesystem-tech/bluman' && needs.dove.outputs.livello == 'sensibile'
+      && (vars.E2E_IN_CI == 'si' || inputs.e2e == true)
+    runs-on: ${{ fromJSON(needs.dove.outputs.runner) }}
+    timeout-minutes: 30
+    concurrency:
+      group: e2e-porte-del-pc
+      cancel-in-progress: false
+    env:
+      E2E_SENZA_DOCKER: "1"
+      # Non la 5433: sul PC può essere del database di prova di chi lavora a mano, o di un altro progetto.
+      E2E_DB_PORT: "5544"
+    steps:
+      - name: cartella di lavoro pulita
+        run: |
+          case "$GITHUB_WORKSPACE" in
+            */_work/*) find "$GITHUB_WORKSPACE" -mindepth 1 -maxdepth 1 -exec rm -rf {} + ;;
+            *) echo "macchina di GitHub: cartella nuova, niente da svuotare" ;;
+          esac
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci
+      - run: npx --no-install prisma generate
+      - run: npm ci
+        working-directory: frontend
+      # Il browser resta sul disco del runner (~/.cache/ms-playwright): si scarica una volta per versione.
+      - name: browser di Playwright
+        run: npx --no-install playwright install chromium
+      - name: Postgres e posta di prova
+        run: node scripts/e2e/servizi-locali.mjs avvia
+      - name: E2E
+        run: npm run test:e2e
+      - name: ferma Postgres e posta di prova
+        if: always()
+        run: node scripts/e2e/servizi-locali.mjs ferma
+
   # Il riassunto delle prove, col nome che aspettano automerge.sh e deploy.yml.
   # Verde solo se il livello è stato letto e le prove del livello sono verdi
-  # (leggero: nessuna prova da fare).
+  # (leggero: nessuna prova da fare) e gli E2E, dove girano, sono verdi.
   test:
-    needs: [dove, prove]
+    needs: [dove, prove, e2e]
     # Non always(): una CI annullata da un commit nuovo non deve dire «rosso».
     if: ${{ !cancelled() }}
     runs-on: ${{ github.repository == 'wolftradesystem-tech/bluman' && fromJSON('["self-hosted","ci"]') || 'ubuntu-latest' }}
@@ -177,9 +232,12 @@ jobs:
           DOVE: ${{ needs.dove.result }}
           LIVELLO: ${{ needs.dove.outputs.livello }}
           PROVE: ${{ needs.prove.result }}
+          E2E: ${{ needs.e2e.result }}
         run: |
-          echo "livello: ${LIVELLO:-?} · prove: $PROVE"
+          echo "livello: ${LIVELLO:-?} · prove: $PROVE · e2e: $E2E"
           [[ "$DOVE" == success && -n "$LIVELLO" ]] || { echo "livello non letto"; exit 1; }
+          # Saltati (livello più basso, variabile spenta, fuori dal fork) non è rosso; falliti sì.
+          [[ "$E2E" == success || "$E2E" == skipped ]] || { echo "E2E: $E2E"; exit 1; }
           if [[ "$LIVELLO" == leggero ]]; then [[ "$PROVE" == skipped ]] && exit 0; fi
           [[ "$PROVE" == success ]]
 
