@@ -156,6 +156,7 @@ const { buildServer } = await import('./server.js');
 const { InMemoryApp } = await import('./adapters/inMemoryApp.js');
 const { signJwt, hashCodiceOtp } = await import('./util/jwt.js');
 const { generaPdfVerbaleFirma, descrizioneTipoFirma } = await import('./services/verbaleFirma.js');
+const { generaPdfDocumento } = await import('./services/generazioneDocumenti.js');
 
 const TENANT_STUDIO = '00000000-0000-0000-0000-000000000001';
 const CLIENTE_ID = 'cli-42';
@@ -348,6 +349,11 @@ describe('Punto 2 — generaPdfVerbaleFirma (contenuto certificativo)', () => {
     const testo = testoPdf(pdf);
     expect(testo).toContain('Sottoscrizione autografa su carta');
     expect(testo).not.toContain('VERIFICA CON CODICE OTP MONOUSO');
+  });
+
+  it('stampa l’ora effettiva in UTC, come indicato nel verbale', async () => {
+    const pdf = await generaPdfVerbaleFirma(datiVerbaleBase({ timestampIso: '2026-11-30T11:50:11Z' }));
+    expect(testoPdf(pdf)).toContain('11:50:11 UTC');
   });
 
   it('qualificata_esterna con file ricaricato: espone anche l\'impronta del file', async () => {
@@ -608,6 +614,22 @@ describe('Punto 2 — verify-otp-and-sign genera il verbale di firma', () => {
     };
     stato.otp = otpAperto('engagement_letter', 'proj-1');
     const server = serverConToken(tokenCliente());
+    const anteprima = await server.inject({ method: 'GET', url: '/portal/lettera-incarico/proj-1' });
+    expect(anteprima.statusCode).toBe(200);
+    expect(anteprima.json().html).toContain('Contabilità');
+    expect(anteprima.json().html).toContain('Giulia Rossi');
+
+    stato.progetto.moduli[0].prezzo = 1250;
+    const superata = await server.inject({
+      method: 'POST',
+      url: '/portal/verify-otp-and-sign',
+      payload: { otp: CODICE_OTP, riferimentoId: 'proj-1', versioneLettera: anteprima.json().versione },
+    });
+    expect(superata.statusCode).toBe(409);
+    expect(stato.otpAggiornati).toHaveLength(0);
+    expect(stato.firmeCreate).toHaveLength(0);
+    stato.progetto.moduli[0].prezzo = 1200;
+
     const res = await server.inject({
       method: 'POST',
       url: '/portal/verify-otp-and-sign',
@@ -616,6 +638,7 @@ describe('Punto 2 — verify-otp-and-sign genera il verbale di firma', () => {
         ambito: 'engagement_letter',
         riferimentoId: 'proj-1',
         documentoHash: 'ab'.repeat(32),
+        versioneLettera: anteprima.json().versione,
       },
     });
     expect(res.statusCode).toBe(200);
@@ -630,21 +653,42 @@ describe('Punto 2 — verify-otp-and-sign genera il verbale di firma', () => {
     // («abab…») viene ignorato: se finisse nella riga, il calcolo server-side non sarebbe
     // avvenuto.
     expect(stato.firmeCreate[0].documentoHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(stato.firmeCreate[0].documentoHash).toBe(anteprima.json().versione);
     expect(stato.firmeCreate[0].documentoHash).not.toBe('ab'.repeat(32));
 
     // E il progetto si apre — quello firmato, non l'ultimo creato per il cliente.
     expect(stato.progettiAggiornati.map((a: any) => a.where.id)).toEqual(['proj-1']);
     expect(stato.progettiAggiornati[0].data.stato).toBe('in_progress');
 
-    expect(stato.documentiCreati).toHaveLength(1);
-    expect(stato.documentiCreati[0].tipo).toBe('verbale_firma');
-    expect(stato.documentiCreati[0].progettoId).toBe('proj-1');
+    expect(stato.documentiCreati).toHaveLength(2);
+    expect(stato.documentiCreati).toEqual(expect.arrayContaining([
+      expect.objectContaining({ tipo: 'verbale_firma', progettoId: 'proj-1' }),
+      expect.objectContaining({ tipo: 'firmato', progettoId: 'proj-1', statoDoc: 'firmato' }),
+    ]));
+    const copia = stato.documentiCreati.find((documento) => documento.tipo === 'firmato');
+    expect(res.json().seal.fileUrl).toBe(copia.fileUrl);
+    expect(stato.firmeAggiornate).toContainEqual(expect.objectContaining({
+      data: expect.objectContaining({ fileFirmatoUrl: copia.fileUrl, fileFirmatoHash: expect.stringMatching(/^[\da-f]{64}$/) }),
+    }));
 
-    // Il verbale dichiara il perimetro di quell'impronta: la lettera non è archiviata come
-    // file, e una riga «Impronta SHA-256» senza qualificazione lascerebbe credere a un
-    // documento che non esiste.
     const testo = testoPdf(Buffer.from(stato.uploadContenuti[0] ?? '', 'base64'));
     expect(testo).toContain("Cosa copre l'impronta");
+    const testoCopia = testoPdf(Buffer.from(stato.uploadContenuti[1] ?? '', 'base64'));
+    expect(testoCopia).toContain('Contabilità');
+    expect(testoCopia).toContain('Firmato elettronicamente da Rossi Costruzioni SRL');
+    expect(testoCopia.indexOf('Firmato elettronicamente')).toBeLessThan(testoCopia.indexOf('Verbale di firma elettronica'));
+  });
+
+  it('su un documento di più pagine aggiunge i verbali dopo tutte le pagine dell’atto', async () => {
+    const blocchi = Array.from({ length: 48 }, (_valore, indice) => ({
+      tipo: 'paragrafo' as const, testo: `Clausola ${indice + 1}: ${'Condizione del mandato. '.repeat(8)}`,
+    }));
+    const verbali = ['SIGILLO-CLIENTE', 'SIGILLO-STUDIO'].map((signatureId) => datiVerbaleBase({ signatureId }));
+    const pdf = await generaPdfDocumento(blocchi, undefined, undefined, verbali);
+    const testo = testoPdf(pdf);
+    expect([...pdf.toString('latin1').matchAll(/\/Type\s+\/Page\b/g)].length).toBeGreaterThan(3);
+    expect(testo.indexOf('Clausola 48')).toBeLessThan(testo.indexOf('SIGILLO-CLIENTE'));
+    expect(testo.indexOf('SIGILLO-CLIENTE')).toBeLessThan(testo.indexOf('SIGILLO-STUDIO'));
   });
 
   it('se il generatione del verbale fallisce (storage giù) la firma resta valida', async () => {

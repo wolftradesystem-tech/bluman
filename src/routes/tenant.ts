@@ -317,6 +317,9 @@ export async function registraRotteTenant(server: FastifyInstance): Promise<void
       req.body && typeof req.body === 'object' && !Array.isArray(req.body)
         ? (req.body as Record<string, unknown>)
         : {};
+    if (rawBody.leadAdvisorEmail !== undefined) {
+      return reply.code(403).send({ errore: 'L’email del titolare si modifica dall’amministrazione della piattaforma.' });
+    }
     if (Object.keys(rawBody).some(key => CHIAVI_CANALI.has(key)) && !soloGestoriCanali(req, reply)) return reply;
 
     // Lo standby dei moduli lo decide l'admin dello studio (advisor/super_admin), come i canali.
@@ -385,7 +388,7 @@ export async function registraRotteTenant(server: FastifyInstance): Promise<void
       // `leadAdvisorPassword` è stato rimosso: era una password in chiaro sulla riga
       // Tenant, scrivibile da qualunque utente del tenant via questa rotta. Le password
       // vivono solo come hash scrypt su `user.passwordHash` (§23).
-      'leadAdvisorNome', 'leadAdvisorEmail', 'giurisdizione',
+      'leadAdvisorNome', 'giurisdizione',
       // I campi di piattaforma — `durataMesi`, `dataAttivazione`, `dataScadenza`, `piano`, `stato` —
       // NON stanno in questo elenco: sono i termini del contratto fra lo studio e la piattaforma, e
       // li scrive solo il super_admin dalle rotte `/admin/tenants`. Erano qui, quindi un advisor

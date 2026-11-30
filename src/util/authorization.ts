@@ -67,6 +67,7 @@ export const ROTTE_CLIENTE_CONSENTITE = new Set<string>([
   'GET /portal/documenti/:id/download',
   'POST /portal/documenti/:id/richiesta-modifica',
   'GET /portal/canali-firma',
+  'GET /portal/lettera-incarico/:id',
   'POST /portal/request-otp',
   'POST /portal/verify-otp-and-sign',
   'POST /portal/firma-con-file',

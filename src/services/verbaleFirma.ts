@@ -126,8 +126,8 @@ function formattaData(iso: Date | string | null | undefined): string {
   if (!iso) return 'non registrato';
   const data = typeof iso === 'string' ? new Date(iso) : iso;
   if (Number.isNaN(data.getTime())) return 'non registrato';
-  return data.toLocaleString('it-IT', {
-    timeZone: 'Europe/Rome',
+  const utc = data.toLocaleString('it-IT', {
+    timeZone: 'UTC',
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',
@@ -135,6 +135,7 @@ function formattaData(iso: Date | string | null | undefined): string {
     minute: '2-digit',
     second: '2-digit',
   });
+  return `${utc} UTC`;
 }
 
 /** Converte un data URL in Buffer per pdfkit; null se non è un'immagine incorporabile. */
@@ -176,9 +177,15 @@ function sezione(doc: PDFKit.PDFDocument, titolo: string): void {
 
 /** Coppia etichetta/valore su una riga; il valore lungo va a capo rientrato. */
 function riga(doc: PDFKit.PDFDocument, etichetta: string, valore: string): void {
-  doc.font(`${FONT}-Bold`).fontSize(9).fillColor(GRIGIO).text(etichetta, MARGINE, doc.y, { continued: false });
+  const larghezza = doc.page.width - MARGINE * 2;
+  const altezzaEtichetta = doc.font(`${FONT}-Bold`).fontSize(9).heightOfString(etichetta, { width: larghezza });
+  const altezzaValore = doc.font(FONT).fontSize(9.5).heightOfString(valore, { width: larghezza - 8 });
+  const altezzaRiga = altezzaEtichetta + altezzaValore + 1.5;
+  const fondo = doc.page.height - doc.page.margins.bottom;
+  if (doc.y + altezzaRiga > fondo && altezzaRiga <= fondo - doc.page.margins.top) doc.addPage();
+  doc.font(`${FONT}-Bold`).fontSize(9).fillColor(GRIGIO).text(etichetta, MARGINE, doc.y, { width: larghezza });
   doc.font(FONT).fontSize(9.5).fillColor(NERO).text(valore, MARGINE + 8, doc.y + 1.5, {
-    width: doc.page.width - MARGINE * 2 - 8,
+    width: larghezza - 8,
     lineBreak: true,
   });
   doc.moveDown(0.25);
@@ -190,7 +197,11 @@ function riga(doc: PDFKit.PDFDocument, etichetta: string, valore: string): void 
  */
 export function generaPdfVerbaleFirma(dati: DatiVerbaleFirma): Promise<Buffer> {
   const doc = new PDFDocument({ size: 'A4', margin: MARGINE, compress: false, bufferPages: true });
+  scriviVerbaleFirma(doc, dati);
+  return pdfDocToBuffer(doc);
+}
 
+export function scriviVerbaleFirma(doc: PDFKit.PDFDocument, dati: DatiVerbaleFirma): void {
   // Testata
   doc.font(`${FONT}-Bold`).fontSize(16).fillColor(NERO)
     .text('Verbale di firma elettronica', MARGINE, MARGINE);
@@ -208,13 +219,10 @@ export function generaPdfVerbaleFirma(dati: DatiVerbaleFirma): Promise<Buffer> {
   riga(doc, 'Titolo', dati.documentoTitolo);
   riga(doc, 'Impronta SHA-256', dati.documentoHash.toLowerCase());
   if (dati.ambito === 'engagement_letter') {
-    // La lettera d'incarico è l'unico atto firmabile che non esiste come file: il testo è
-    // composto dal portale. L'etichetta generica qui sopra farebbe credere all'impronta di un
-    // documento archiviato, che per la lettera non c'è: si dichiara il perimetro reale.
     riga(
       doc,
       "Cosa copre l'impronta",
-      "I dati dell'incarico (parti, progetto e moduli con i corrispettivi) e la versione delle clausole del mandato. La lettera è composta dal portale e non è archiviata come file: non esiste un documento di cui questa sia l'impronta.",
+      "Il progetto e il contenuto della proposta predisposta dal server: parti, clausole e corrispettivi. Non è l'impronta dei byte del PDF firmato.",
     );
   }
   if (dati.fileFirmatoHash) {
@@ -316,9 +324,14 @@ export function generaPdfVerbaleFirma(dati: DatiVerbaleFirma): Promise<Buffer> {
     const immagine = dataUrlABuffer(dati.firmaGrafometricaPng);
     if (immagine) {
       try {
-        sezione(doc, 'Firma grafometrica');
         const larghezzaMax = 180;
-        doc.image(immagine, MARGINE, doc.y, { fit: [larghezzaMax, 90] });
+        const altezzaMax = 90;
+        const fondo = doc.page.height - doc.page.margins.bottom;
+        if (doc.y + altezzaMax + 64 > fondo) doc.addPage();
+        sezione(doc, 'Firma grafometrica');
+        const inizioFirma = doc.y;
+        doc.image(immagine, MARGINE, inizioFirma, { fit: [larghezzaMax, altezzaMax] });
+        doc.y = Math.max(doc.y, inizioFirma + altezzaMax);
       } catch {
         // Immagine non incorporabile: il dato resta nel sigillo, il verbale prosegue.
       }
@@ -332,5 +345,4 @@ export function generaPdfVerbaleFirma(dati: DatiVerbaleFirma): Promise<Buffer> {
       width: doc.page.width - MARGINE * 2,
     });
 
-  return pdfDocToBuffer(doc);
 }

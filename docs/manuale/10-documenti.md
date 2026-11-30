@@ -12,6 +12,9 @@ Word (WYSIWYG, foglio A4, export PDF) con i **Smart Tags** ERP.
   alzare, non abbassare (scheda 11).
 - **Ciclo di vita**: `bozza → pubblicato → in_revisione → parzialmente_firmato → firmato`; versioni
   concatenate (`documentoPadreId`) con cronologia a ritroso.
+- **Controfirma proposta**: dopo l'OTP del cliente, il Lead Advisor può firmare la lettera dal Vault.
+  La copia controfirmata e il verbale dello studio si aggiungono al fascicolo senza sostituire
+  la copia firmata dal cliente.
 - **Nome file leggibile**: a video il nome è ripulito (niente prefisso tenant/timestamp né token).
 
 ## 📐 Calcoli & logica

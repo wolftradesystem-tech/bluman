@@ -45,10 +45,25 @@ export async function canaliFirmaApi(clienteId?: string): Promise<{
   return await res.json();
 }
 
+export interface AnteprimaLetteraIncarico {
+  html: string;
+  versione: string;
+  importi: { totaleCentesimi: number; scontoApplicatoCentesimi: number };
+}
+
+export async function anteprimaLetteraIncaricoApi(progettoId: string, clienteId: string): Promise<AnteprimaLetteraIncarico> {
+  const query = new URLSearchParams({ clienteId });
+  const url = `${API_BASE}/portal/lettera-incarico/${encodeURIComponent(progettoId)}?${query}`;
+  const res = await fetchWithTimeout(url, { headers: getAuthHeaders() });
+  if (!res.ok) throw await erroreDellaRisposta(res, 'Impossibile caricare la lettera d’incarico.');
+  return await res.json();
+}
+
 export async function requestPortalOtpApi(input: {
   canale: CanaleOtp;
   ambito?: AmbitoFirma;
   riferimentoId?: string;
+  versioneLettera?: string;
   /** Recapito diverso da quello in anagrafica, digitato dal firmatario. */
   recapitoDichiarato?: string;
   clienteId?: string;
@@ -113,15 +128,8 @@ export interface SigilloFirma {
 
 export async function verifyPortalOtpAndSignApi(input: {
   otp: string;
-  /**
-   * Impronta del testo che il cliente ha davvero letto.
-   *
-   * Va mandata per la lettera d'incarico, il cui testo è composto qui nel browser. Per un
-   * documento del fascicolo si omette: la calcola il backend dal file che ha in archivio, ed è
-   * l'unico modo perché il sigillo descriva il documento firmato e non quello che il firmatario
-   * dichiara di aver firmato.
-   */
   documentoHash?: string;
+  versioneLettera?: string;
   signerName?: string;
   firmatarioRuolo?: string;
   documentoTitolo?: string;

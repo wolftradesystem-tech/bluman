@@ -14,6 +14,7 @@
 // incapsulamento, nessuna nuova barriera).
 
 import { createHash, randomUUID } from 'node:crypto';
+import type { Prisma } from '@prisma/client';
 import type { FastifyInstance } from 'fastify';
 import { prisma } from '../util/prismaClient.js';
 import { uploadDocumento, leggiFileArchivio } from '../services/storageService.js';
@@ -25,6 +26,7 @@ import { generaCopiaFirmata } from '../services/copiaFirmata.js';
 import { segnaDocumentoFirmato, generaVerbaleDiFirma } from '../services/effettiFirma.js';
 import { marcaTemporaleFirma } from '../services/marcaTemporaleService.js';
 import { verificaOtp, sigilloHmac } from '../services/otpService.js';
+import { archiviaLetteraIncaricoControfirmata, leggiSnapshotLettera, utenteTitolareStudio } from '../services/letteraIncarico.js';
 
 /** L'admin del tenant (`advisor`) e il `super_admin` possono superare il blocco dei firmati. */
 function puoSbloccareDocumentoFirmato(ruolo?: string): boolean {
@@ -81,6 +83,22 @@ export async function registraRotteDocumentiFirmaStudio(server: FastifyInstance)
       });
       if (!doc) return reply.code(404).send({ errore: 'Documento non trovato.' });
 
+      const lettera = doc.tipo === 'firmato' ? leggiSnapshotLettera(doc.contenutoBlocchiJson) : null;
+      if (doc.tipo === 'verbale_firma' || (doc.tipo === 'firmato' && !lettera)) {
+        return reply.code(409).send({ errore: 'Questa copia o verbale non si può controfirmare. Per i documenti del Vault usa il documento originale.' });
+      }
+      if (lettera) {
+        if (!await utenteTitolareStudio(tenantId, req.userId)) {
+          return reply.code(403).send({ errore: 'Solo il titolare configurato nelle impostazioni dello studio può controfirmare la proposta.' });
+        }
+        if (doc.isArchiviato || doc.statoDoc !== 'firmato' || !doc.progettoId) {
+          return reply.code(409).send({ errore: 'Questa lettera non è disponibile per la controfirma.' });
+        }
+        if (modalita !== 'grafometrica') {
+          return reply.code(400).send({ errore: 'Per controfirmare la proposta, apponi la firma grafica nella finestra di firma.' });
+        }
+      }
+
       const clienteId = doc.progetto?.clienteId || doc.microvoceProgetto?.moduloProgetto?.progetto?.clienteId;
       if (!clienteId) {
         return reply.code(400).send({ errore: 'Impossibile determinare il cliente collegato al fascicolo del documento.' });
@@ -133,18 +151,31 @@ export async function registraRotteDocumentiFirmaStudio(server: FastifyInstance)
         where: { id: req.userId },
         select: { id: true, nome: true, email: true, ruolo: true },
       });
+      if (lettera && !utente) return reply.code(403).send({ errore: 'Account del titolare non disponibile.' });
       const firmatarioNome = utente?.nome || utente?.email || 'Professionista Studio';
-      const firmatarioRuolo = ruoloDichiarato?.trim() || (utente?.ruolo === 'advisor' ? 'Senior Legal & Tax Advisor' : 'Professionista Incaricato');
+      const firmatarioRuolo = lettera
+        ? 'Titolare dello studio'
+        : ruoloDichiarato?.trim() || (utente?.ruolo === 'advisor' ? 'Senior Legal & Tax Advisor' : 'Professionista Incaricato');
 
       // Impronta del documento per il sigillo: SHA-256 del CONTENUTO reale del file (come il flusso
       // cliente, firma.ts), non della stringa dell'URL. Fail-closed come il cliente: un sigillo con
       // l'impronta sbagliata è peggio di una firma non apposta (rilievo audit §05, regola 7).
-      const docTitolo = doc.microvoceProgetto?.nome ?? doc.progetto?.nome ?? 'Documento';
       const contenutoDoc = await leggiFileArchivio(doc.fileUrl);
       if (!contenutoDoc || contenutoDoc.length === 0) {
         return reply.code(502).send({ errore: "Il file del documento non è leggibile dall'archivio: la firma non può essere apposta." });
       }
       const docHash = createHash('sha256').update(contenutoDoc).digest('hex');
+
+      const firmaCliente = lettera ? await prisma.firmaElettronica.findFirst({
+        where: {
+          id: lettera.firmaClienteId, tenantId, clienteId, parte: 'cliente', ambito: 'engagement_letter',
+          riferimentoId: doc.progettoId, fileFirmatoUrl: doc.fileUrl, fileFirmatoHash: docHash,
+        },
+      }) : null;
+      if (lettera && !firmaCliente) {
+        return reply.code(409).send({ errore: 'La copia archiviata non corrisponde alla firma del cliente. Non è stata apposta alcuna controfirma.' });
+      }
+      const docTitolo = firmaCliente?.documentoTitolo ?? doc.microvoceProgetto?.nome ?? doc.progetto?.nome ?? 'Documento';
 
       const signatureId = `BLU-STD-${Date.now()}-${randomUUID().slice(0, 8).toUpperCase()}`;
       // Un solo istante per tutta la firma: è quello che entra nel sigillo E quello che finisce
@@ -180,56 +211,75 @@ export async function registraRotteDocumentiFirmaStudio(server: FastifyInstance)
         // SHA-256 in chiaro non provava che avesse sigillato la piattaforma (rilievo audit §05).
         const sigilloDigest = sigilloHmac(`${signatureId}:${docHash}:${firmatarioNome}:${firmatoAt.toISOString()}`);
 
-        const firma = await prisma.firmaElettronica.create({
-          data: {
-            tenantId,
-            clienteId,
-            signatureId,
-            tipoFirma: 'studio',
-            // La parte, scritta nel dato (§8.1): da qui in poi chi legge non la deduce più
-            // dalla stringa del meccanismo, che per la firma via file direbbe «cliente».
-            parte: 'studio',
-            sigilloDigest,
-            ambito: 'documento_vault',
-            riferimentoId: id,
-            documentoTitolo: docTitolo,
-            firmatarioNome,
-            firmatarioRuolo,
-            documentoHash: docHash,
-            canaleVerificato,
-            codiceOtpId: codiceOtpRecordId,
-            ipAddress: ipReale(req),
-            userAgent: req.headers['user-agent'] || null,
-            firmaGrafometricaPng: grafometrica,
-            standard,
-            valoreLegale,
-            firmatoAt,
-          },
-        });
+        const datiFirma: Prisma.FirmaElettronicaUncheckedCreateInput = {
+          tenantId,
+          clienteId,
+          signatureId,
+          tipoFirma: 'studio',
+          // La parte, scritta nel dato (§8.1): da qui in poi chi legge non la deduce più
+          // dalla stringa del meccanismo, che per la firma via file direbbe «cliente».
+          parte: 'studio',
+          sigilloDigest,
+          ambito: 'documento_vault',
+          riferimentoId: id,
+          documentoTitolo: docTitolo,
+          firmatarioNome,
+          firmatarioRuolo,
+          documentoHash: docHash,
+          canaleVerificato,
+          codiceOtpId: codiceOtpRecordId,
+          ipAddress: ipReale(req),
+          userAgent: req.headers['user-agent'] || null,
+          firmaGrafometricaPng: grafometrica,
+          standard,
+          valoreLegale,
+          firmatoAt,
+        };
+        const firma = lettera
+          ? await prisma.$transaction(async (tx) => {
+              const [originale] = await tx.$queryRaw<{ id: string }[]>`
+                SELECT id FROM documento
+                WHERE id = ${id} AND tenant_id = ${tenantId} AND file_url = ${doc.fileUrl}
+                  AND NOT is_archiviato AND stato_doc = 'firmato'
+                FOR UPDATE`;
+              if (!originale || await tx.firmaElettronica.findFirst({
+                where: { tenantId, ambito: 'documento_vault', riferimentoId: id, parte: 'studio' },
+                select: { id: true },
+              })) return null;
+              return tx.firmaElettronica.create({ data: datiFirma });
+            })
+          : await prisma.firmaElettronica.create({ data: datiFirma });
+        if (!firma) return reply.code(409).send({ errore: 'La lettera è già controfirmata o non è più disponibile.' });
 
         // P1.2 — anche la firma dello studio ha la sua marca temporale: il sigillo è
         // l'HMAC che lega documento, firmatario e istante, e il token lo attesta.
         const marcaTemporale = await marcaTemporaleFirma(tenantId, firma);
+        const datiVerbale = { tenantId, clienteId, clienteNome, firma, sigilloDigest, ambito: 'documento_vault', riferimentoId: id, marcaTemporale };
 
         // Ricomponi il PDF con la firma dello studio nello slot studio. Se fallisce la firma
         // resta valida: il guasto va nell'audit e la risposta lo dichiara.
         let copiaFirmata: Awaited<ReturnType<typeof generaCopiaFirmata>> = null;
         let erroreCopia: string | null = null;
         try {
-          copiaFirmata = await generaCopiaFirmata({
-            tenantId,
-            documentoId: id,
-            firma: {
-              signatureId,
-              firmatarioNome,
-              firmatoAt: firma.firmatoAt,
-              valoreLegale,
-              firmaGrafometricaPng: grafometrica,
-            },
-            sigilloDigest,
-            slot: 'studio',
-            userId: req.userId,
-          });
+          copiaFirmata = lettera && firmaCliente && doc.progettoId
+            ? await archiviaLetteraIncaricoControfirmata({
+                tenantId, progettoId: doc.progettoId, documentoId: id, userId: req.userId,
+                snapshot: lettera, firmaCliente, firmaStudio: firma, verbaleStudio: await generaVerbaleDiFirma(datiVerbale),
+              })
+            : await generaCopiaFirmata({
+                tenantId,
+                documentoId: id,
+                firma: {
+                  signatureId,
+                  firmatarioNome,
+                  firmatoAt: firma.firmatoAt,
+                  valoreLegale,
+                  firmaGrafometricaPng: grafometrica,
+                },
+                sigilloDigest,
+                slot: 'studio',
+                userId: req.userId,
+              });
         } catch (err) {
           erroreCopia = (err as Error)?.message ?? String(err);
           await recordAudit({
@@ -239,7 +289,7 @@ export async function registraRotteDocumentiFirmaStudio(server: FastifyInstance)
           });
         }
 
-        if (copiaFirmata) {
+        if (copiaFirmata && !lettera) {
           await prisma.firmaElettronica.update({
             where: { id: firma.id },
             data: { fileFirmatoUrl: copiaFirmata.url },
@@ -260,17 +310,10 @@ export async function registraRotteDocumentiFirmaStudio(server: FastifyInstance)
         // Gli stessi due effetti collaterali del percorso cliente (piano firma §8.3): senza,
         // `stato_doc` dichiarava il falso su un documento firmato dallo studio e di quell'atto
         // non esisteva il verbale umano-leggibile che l'atto del cliente ha.
-        await segnaDocumentoFirmato(tenantId, id);
-        await generaVerbaleDiFirma({
-          tenantId,
-          clienteId,
-          clienteNome,
-          firma,
-          sigilloDigest,
-          ambito: 'documento_vault',
-          riferimentoId: id,
-          marcaTemporale,
-        });
+        if (!lettera) {
+          await segnaDocumentoFirmato(tenantId, id);
+          await generaVerbaleDiFirma(datiVerbale);
+        }
 
         return reply.send({
           ok: true,
@@ -283,7 +326,8 @@ export async function registraRotteDocumentiFirmaStudio(server: FastifyInstance)
             valoreLegale,
           },
           marcaTemporale,
-          fileFirmatoUrl: copiaFirmata?.url ?? doc.fileUrl,
+          fileFirmatoUrl: copiaFirmata?.url ?? (lettera ? null : doc.fileUrl),
+          ...(lettera && copiaFirmata ? { documentoFirmatoId: copiaFirmata.documentoId } : {}),
           ...(erroreCopia ? { copiaFirmataErrore: `Copia firmata non generata: ${erroreCopia}` } : {}),
         });
       }

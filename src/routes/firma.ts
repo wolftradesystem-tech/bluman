@@ -43,7 +43,7 @@ import { fileContieneFirmaDigitale } from '../services/firmaFileValidazione.js';
 import { generaCopiaFirmata, type EsitoCopiaFirmata } from '../services/copiaFirmata.js';
 import { segnaDocumentoFirmato, generaVerbaleDiFirma } from '../services/effettiFirma.js';
 import { marcaTemporaleFirma } from '../services/marcaTemporaleService.js';
-import { LETTERA_INCARICO_TESTO_SHA256 } from '../services/letteraIncarico.js';
+import { archiviaLetteraIncaricoFirmata, componiLetteraIncarico, copieControfirmateLettere } from '../services/letteraIncarico.js';
 import {
   verificaLivelloFirma,
   livelloPiuAlto,
@@ -319,11 +319,9 @@ export async function registraRotteFirma(server: FastifyInstance): Promise<void>
         const firmatoDaStudio = Boolean(firmaStudio);
         const isFirmato = firmatoDaCliente;
         const copia = copiaPerPadre.get(d.id);
-        const urlAttoFirmato =
-          firma?.fileFirmatoUrl ||
-          copia?.filePdfUrl ||
-          copia?.fileUrl ||
-          (d.tipo === 'firmato' ? d.filePdfUrl || d.fileUrl : null);
+        const urlAttoFirmato = d.tipo === 'firmato'
+          ? d.filePdfUrl || d.fileUrl
+          : firma?.fileFirmatoUrl || copia?.filePdfUrl || copia?.fileUrl || null;
         const urlPdfEffettivo = urlAttoFirmato || (d.filePdfUrl || d.fileUrl);
 
         return {
@@ -569,6 +567,16 @@ export async function registraRotteFirma(server: FastifyInstance): Promise<void>
       // l'atto con la firma dentro (file firmato caricato FEQ/SES o copia PDF ricomposta con grafometrica).
       const isFirmato = documento.statoDoc === 'firmato' || documento.tipo === 'firmato';
       if (formato === 'firmato' || (formato === 'pdf' && isFirmato)) {
+        const urlArchiviata = documento.tipo === 'firmato' ? documento.filePdfUrl || documento.fileUrl : null;
+        if (urlArchiviata) {
+          return reply.send({
+            ok: true,
+            formato,
+            url: rifirmaUrlUpload(urlArchiviata) as string,
+            filename: nomeFileDaUrl(urlArchiviata) ?? `${titoloVoce} (v${documento.versione}) firmato.pdf`,
+            contentType: urlArchiviata.split('?')[0]?.toLowerCase().endsWith('.p7m') ? 'application/octet-stream' : 'application/pdf',
+          });
+        }
         const firma = await prisma.firmaElettronica.findFirst({
           where: { tenantId, clienteId, ambito: 'documento_vault', riferimentoId: id },
           select: { fileFirmatoUrl: true },
@@ -594,16 +602,6 @@ export async function registraRotteFirma(server: FastifyInstance): Promise<void>
             formato: formato === 'firmato' ? 'firmato' : 'pdf',
             url: rifirmaUrlUpload(urlCopia) as string,
             filename: nomeFileDaUrl(urlCopia) ?? `${titoloVoce} (v${documento.versione}) firmato.pdf`,
-            contentType: 'application/pdf',
-          });
-        }
-        if (documento.tipo === 'firmato' && (documento.filePdfUrl || documento.fileUrl)) {
-          const urlFirm = (documento.filePdfUrl ?? documento.fileUrl)!;
-          return reply.send({
-            ok: true,
-            formato: formato === 'firmato' ? 'firmato' : 'pdf',
-            url: rifirmaUrlUpload(urlFirm) as string,
-            filename: nomeFileDaUrl(urlFirm) ?? `${titoloVoce} (v${documento.versione}) firmato.pdf`,
             contentType: 'application/pdf',
           });
         }
@@ -784,11 +782,20 @@ export async function registraRotteFirma(server: FastifyInstance): Promise<void>
     }
   });
 
+  server.get<{ Params: { id: string }; Querystring: { clienteId?: string } }>('/portal/lettera-incarico/:id', async (req, reply) => {
+    const clienteId = clienteDellaRichiesta(req, req.query?.clienteId);
+    if (!clienteId) return reply.code(400).send({ errore: 'Cliente non identificato nella sessione.' });
+    const esito = await improntaLetteraIncarico(req.tenantId, clienteId, req.params.id);
+    if ('errore' in esito) return reply.code(esito.codice).send({ errore: esito.errore });
+    return reply.header('Cache-Control', 'no-store').send({ html: esito.html, versione: esito.hash, importi: esito.importi });
+  });
+
   server.post<{
     Body: {
       canale?: string;
       ambito?: string;
       riferimentoId?: string;
+      versioneLettera?: string;
       /** Recapito diverso da quello in anagrafica, dichiarato dal firmatario (§1.2). */
       recapitoDichiarato?: string;
       clienteId?: string;
@@ -826,11 +833,10 @@ export async function registraRotteFirma(server: FastifyInstance): Promise<void>
       });
       if (!cliente) return reply.code(404).send({ errore: 'Cliente non trovato.' });
 
-      // Il progetto deve essere di questo cliente e di questo studio: l'id arriva dal browser.
-      // La sua presenza l'ha già pretesa il guard qui sopra, prima di toccare il database.
       if (ambito === 'engagement_letter') {
-        const esito = await progettoDaIncaricare(tenantId, clienteId, riferimentoId);
+        const esito = await improntaLetteraIncarico(tenantId, clienteId, riferimentoId);
         if ('errore' in esito) return reply.code(esito.codice).send({ errore: esito.errore });
+        if (req.body?.versioneLettera !== esito.hash) return reply.code(409).send({ errore: ERRORE_VERSIONE_LETTERA });
       }
 
       // Anche qui i recapiti arrivano dalle colonne o dal `referentiJson` (vedi
@@ -1130,36 +1136,6 @@ export async function registraRotteFirma(server: FastifyInstance): Promise<void>
     };
   }
 
-  /**
-   * Piano firma §8.4 — impronta SHA-256 della lettera d'incarico, calcolata dal server.
-   *
-   * La lettera è l'unico atto firmabile che non esiste come file: il testo delle clausole è un
-   * template del portale che il browser riempie con i dati dell'incarico, quindi non c'è niente
-   * da rileggere in archivio. Fino al 03/10/2026 l'impronta la dichiarava il browser — e chi
-   * firma è anche chi manda la richiesta, quindi il sigillo certificava la volontà su
-   * un'impronta che il firmatario aveva scelto: un atto legalmente vuoto, che diceva di
-   * garantire un collegamento al testo firmato che non garantiva.
-   *
-   * Qui il server calcola l'impronta da ciò che possiede davvero: le parti (cliente e studio),
-   * il progetto e i suoi moduli con i corrispettivi — gli stessi dati che compongono il mandato —
-   * più l'impronta del **testo delle clausole**, che è una costante di piattaforma
-   * (`LETTERA_INCARICO_TESTO_SHA256`, `src/services/letteraIncarico.ts`). Così l'impronta cambia
-   * quando cambia un dato dell'incarico *e* quando cambia una clausola del mandato.
-   *
-   * Perché non si ricompone l'HTML del browser: la resa della lettera (tabella dei moduli,
-   * formati, ripieghi sui dati mancanti) è logica del frontend, e una seconda resa scritta qui
-   * potrebbe divergere dalla prima in silenzio — un'impronta che dice di coprire un testo che il
-   * cliente non ha visto è peggio di un'impronta che dichiara il proprio perimetro. Il perimetro
-   * (dati + versione delle clausole) è quello che questa funzione copre, ed è scritto nel
-   * verbale.
-   *
-   * L'ordine dei moduli è deterministico (per nome): l'impronta non deve dipendere dall'ordine
-   * di lettura del database. Il totale entra esplicito perché è la cifra che il cliente
-   * sottoscrive.
-   *
-   * Ritorna anche il progetto: la stessa lettura serve all'attivazione dell'incarico in
-   * `verify-otp-and-sign`, e leggerlo due volte sarebbe leggere due volte lo stesso fatto.
-   */
   async function improntaLetteraIncarico(
     tenantId: string,
     clienteId: string,
@@ -1167,6 +1143,9 @@ export async function registraRotteFirma(server: FastifyInstance): Promise<void>
   ): Promise<
     | {
         hash: string;
+        html: string;
+        blocchi: ReturnType<typeof componiLetteraIncarico>['blocchi'];
+        importi: ReturnType<typeof componiLetteraIncarico>['importi'];
         titolo: string;
         livello: LivelloFirma;
         progetto: { id: string; nome: string; numeroContratto: string | null; stato: string };
@@ -1182,10 +1161,16 @@ export async function registraRotteFirma(server: FastifyInstance): Promise<void>
         nome: true,
         numeroContratto: true,
         stato: true,
+        createdAt: true,
+        valoreTotale: true,
+        scontoCentesimi: true,
         cliente: {
           select: { nome: true, piva: true, codiceFiscale: true, sedeLegale: true, sdiCode: true, referentiJson: true },
         },
-        moduli: { select: { nome: true, categoria: true, prezzo: true, orePreventivate: true } },
+        moduli: {
+          orderBy: [{ nome: 'asc' }, { id: 'asc' }],
+          select: { nome: true, categoria: true, prezzo: true },
+        },
       },
     });
     if (!progetto) {
@@ -1200,40 +1185,8 @@ export async function registraRotteFirma(server: FastifyInstance): Promise<void>
       select: { ragioneSociale: true, piva: true, sedeLegale: true, iban: true, leadAdvisorNome: true },
     });
 
-    const referenti = progetto.cliente.referentiJson && typeof progetto.cliente.referentiJson === 'object'
-      ? (progetto.cliente.referentiJson as Record<string, unknown>)
-      : null;
-    const legaleRappresentante =
-      typeof referenti?.legaleRappresentante === 'string' ? referenti.legaleRappresentante : null;
-
-    const moduli = [...progetto.moduli].sort((a, b) => a.nome.localeCompare(b.nome));
-    const contenuto = JSON.stringify({
-      tipo: 'lettera_incarico',
-      // L'impronta del testo delle clausole: cambia quando cambia il mandato, non quando cambia
-      // l'incarico. Non è una lettura del database — è la versione del documento firmato.
-      clausole: LETTERA_INCARICO_TESTO_SHA256,
-      progetto: { id: progetto.id, nome: progetto.nome, numeroContratto: progetto.numeroContratto },
-      cliente: {
-        nome: progetto.cliente.nome,
-        piva: progetto.cliente.piva,
-        codiceFiscale: progetto.cliente.codiceFiscale,
-        sedeLegale: progetto.cliente.sedeLegale,
-        sdi: progetto.cliente.sdiCode,
-        legaleRappresentante,
-      },
-      studio: {
-        ragioneSociale: studio?.ragioneSociale ?? null,
-        piva: studio?.piva ?? null,
-        sedeLegale: studio?.sedeLegale ?? null,
-        iban: studio?.iban ?? null,
-        leadAdvisor: studio?.leadAdvisorNome ?? null,
-      },
-      moduli: moduli.map((m) => ({ nome: m.nome, categoria: m.categoria, prezzo: m.prezzo, ore: m.orePreventivate })),
-      totale: moduli.reduce((acc, m) => acc + m.prezzo, 0),
-    });
-
     return {
-      hash: crypto.createHash('sha256').update(contenuto).digest('hex'),
+      ...componiLetteraIncarico({ progetto, cliente: progetto.cliente, studio, moduli: progetto.moduli }),
       titolo: progetto.nome,
       // La lettera non ha una colonna di livello nel database: resta SES, come dichiara
       // `livelloRichiestoPerFirma`. Il campo c'è perché i tre ambiti si leggano allo stesso modo.
@@ -1290,48 +1243,7 @@ export async function registraRotteFirma(server: FastifyInstance): Promise<void>
     return 'ses';
   }
 
-  /**
-   * La lettera d'incarico si firma **su un progetto**, non «presso un cliente».
-   *
-   * Fino al 02/10/2026 non era così: per questo ambito `riferimento_id` restava nullo, e il
-   * portale decideva se una lettera era firmata guardando le firme del **cliente**. Sul VPS il
-   * progetto «prova server», creato il 02/10/2026, risultava già firmato da una firma del
-   * 08/09/2026 che non lo riguardava — e la firma, non dicendo su cosa fosse stata apposta,
-   * non poteva che essere letta così.
-   *
-   * Qui il progetto si pretende, e si verifica che sia **di questo cliente e di questo
-   * studio**: l'id arriva dal browser, quindi senza il controllo un portale potrebbe firmare
-   * la lettera di un incarico altrui. È la stessa catena di proprietà che usano
-   * `improntaDocumentoDelFascicolo`, `improntaModuloCompletato` e `improntaLetteraIncarico`.
-   *
-   * Dopo il §8.4 (l'impronta della lettera la calcola il server) questa resta la guardia di
-   * `request-otp`, dove il progetto va preteso prima di generare e inviare il codice; i due
-   * punti di firma risolvono la stessa catena dentro `improntaLetteraIncarico`, che ne ha
-   * bisogno anche per calcolare l'impronta.
-   */
-  async function progettoDaIncaricare(
-    tenantId: string,
-    clienteId: string,
-    riferimentoId: string | null | undefined,
-  ): Promise<
-    | { id: string; nome: string; numeroContratto: string | null; stato: string }
-    | { errore: string; codice: number }
-  > {
-    if (!riferimentoId) {
-      return { errore: ERRORE_PROGETTO_MANCANTE, codice: 400 };
-    }
-    const progetto = await prisma.progetto.findFirst({
-      where: { id: riferimentoId, tenantId, clienteId },
-      select: { id: true, nome: true, numeroContratto: true, stato: true },
-    });
-    if (!progetto) {
-      return {
-        errore: 'Il progetto da incaricare non è presente fra quelli di questo cliente.',
-        codice: 404,
-      };
-    }
-    return progetto;
-  }
+  const ERRORE_VERSIONE_LETTERA = 'La versione della lettera non coincide più. Ricarica la pagina, rileggi la proposta e avvia di nuovo la firma.';
 
   /**
    * §36 — la copia firmata del documento del Vault: lo stesso atto ricomposto dai blocchi
@@ -1404,6 +1316,7 @@ export async function registraRotteFirma(server: FastifyInstance): Promise<void>
       documentoHash?: string;
       ambito?: string;
       riferimentoId?: string;
+      versioneLettera?: string;
       clienteId?: string;
       /**
        * Grafometrica allegata al sigillo (§1.11). Fase 3: quando il documento esige FEA
@@ -1451,9 +1364,6 @@ export async function registraRotteFirma(server: FastifyInstance): Promise<void>
     if (moduloCompletato && !riferimentoId) {
       return reply.code(400).send({ errore: 'Manca il modulo da confermare.' });
     }
-    // La lettera d'incarico si firma SU un progetto. Fino al 02/10/2026 questo riferimento non
-    // era preteso da nessuno, quindi restava nullo e la firma non diceva su cosa fosse stata
-    // apposta — vedi `progettoDaIncaricare`, che più sotto ne verifica anche la proprietà.
     if (ambito === 'engagement_letter' && !riferimentoId) {
       return reply.code(400).send({ errore: ERRORE_PROGETTO_MANCANTE });
     }
@@ -1486,20 +1396,18 @@ export async function registraRotteFirma(server: FastifyInstance): Promise<void>
         titoloDalFascicolo = esito.titolo;
         livelloRichiesto = esito.livello;
       }
-      // La lettera d'incarico ha un riferimento come gli altri due ambiti — il progetto su cui
-      // si firma — e come loro lo si risolve PRIMA di consumare il codice monouso. La stessa
-      // lettura dà l'impronta (§8.4) e il progetto, che serve più sotto all'attivazione: prima
-      // il progetto lo si indovinava («l'ultimo creato per questo cliente»), e con più incarichi
-      // aperti si attivava quello sbagliato.
       let progettoIncaricato: { id: string; nome: string; numeroContratto: string | null; stato: string } | null =
         null;
+      let blocchiLettera: ReturnType<typeof componiLetteraIncarico>['blocchi'] | null = null;
       if (letteraIncarico) {
         const esito = await improntaLetteraIncarico(tenantId, clienteId, riferimentoId);
         if ('errore' in esito) return reply.code(esito.codice).send({ errore: esito.errore });
+        if (req.body?.versioneLettera !== esito.hash) return reply.code(409).send({ errore: ERRORE_VERSIONE_LETTERA });
         improntaFinale = esito.hash;
         titoloDalFascicolo = esito.titolo;
         livelloRichiesto = esito.livello;
         progettoIncaricato = esito.progetto;
+        blocchiLettera = esito.blocchi;
       }
 
       // Enforcement §3.2 ribadito al momento della firma, non solo alla richiesta del
@@ -1755,7 +1663,7 @@ export async function registraRotteFirma(server: FastifyInstance): Promise<void>
       // Punto 2 piano gap — il verbale si genera DOPO l'attivazione del progetto, e il suo
       // collegamento al fascicolo segue il riferimento della firma (`generaVerbaleDiFirma`),
       // che per la lettera d'incarico è il progetto appena attivato.
-      await generaVerbaleDiFirma({
+      const verbale = await generaVerbaleDiFirma({
         tenantId,
         clienteId,
         clienteNome: cliente.nome,
@@ -1766,6 +1674,16 @@ export async function registraRotteFirma(server: FastifyInstance): Promise<void>
         marcaTemporale,
       });
 
+      if (blocchiLettera && progettoIncaricato) {
+        try {
+          esitoCopia = await archiviaLetteraIncaricoFirmata({
+            tenantId, clienteId, progettoId: progettoIncaricato.id, blocchi: blocchiLettera, firma, verbale,
+          });
+        } catch (err) {
+          req.log.error({ err, firmaId: firma.id }, 'Copia firmata della lettera non archiviata');
+        }
+      }
+
       return reply.send({
         ok: true,
         seal: {
@@ -1773,9 +1691,6 @@ export async function registraRotteFirma(server: FastifyInstance): Promise<void>
           id: firma.id,
           tipoFirma: 'fea_otp',
           marcaTemporale,
-          // Il PDF con la firma DENTRO (copia §36): il cliente scarica l'atto sottoscritto,
-          // non solo la certificazione. Null se la copia non è uscita (documento pre-§36,
-          // template senza segnaposto): la ricevuta non offre ciò che non esiste.
           fileUrl: esitoCopia ? (rifirmaUrlUpload(esitoCopia.url) as string) : null,
           documentoFirmatoId: esitoCopia?.documentoId ?? null,
         },
@@ -2107,6 +2022,7 @@ export async function registraRotteFirma(server: FastifyInstance): Promise<void>
           signatureId: true,
           tipoFirma: true,
           ambito: true,
+          parte: true,
           riferimentoId: true,
           documentoTitolo: true,
           firmatarioNome: true,
@@ -2116,6 +2032,7 @@ export async function registraRotteFirma(server: FastifyInstance): Promise<void>
           ipAddress: true,
           fileFirmatoUrl: true,
           fileFirmatoHash: true,
+          sigilloDigest: true,
           standard: true,
           // Piano §3.1 — il valore legale effettivo della firma, scritto dal server.
           valoreLegale: true,
@@ -2133,7 +2050,18 @@ export async function registraRotteFirma(server: FastifyInstance): Promise<void>
           cliente: { select: { id: true, nome: true } },
         },
       });
-      return reply.send({ ok: true, firme });
+      const controfirmate = req.query?.ambito === 'engagement_letter'
+        ? await copieControfirmateLettere(tenantId, firme.flatMap((firma) =>
+            firma.parte === 'cliente' && firma.fileFirmatoUrl ? [firma.fileFirmatoUrl] : [],
+          ))
+        : new Map<string, string>();
+      return reply.send({ ok: true, firme: firme.map((firma) => ({
+        ...firma,
+        fileFirmatoUrl: firma.fileFirmatoUrl ? rifirmaUrlUpload(firma.fileFirmatoUrl) : null,
+        ...(firma.ambito === 'engagement_letter' ? {
+          fileControfirmatoUrl: rifirmaUrlUpload(controfirmate.get(firma.fileFirmatoUrl ?? '') ?? null),
+        } : {}),
+      })) });
     } catch (err) {
       return reply.code(500).send({ errore: err instanceof Error ? err.message : 'Errore lettura firme' });
     }

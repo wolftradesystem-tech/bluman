@@ -1,6 +1,11 @@
 import { fmt } from '../../utils';
 import type { TotaleModuli } from './types';
 
+const formatoEuro = new Intl.NumberFormat('it-IT', {
+  useGrouping: 'always', minimumFractionDigits: 2, maximumFractionDigits: 2,
+} as Intl.NumberFormatOptions);
+export const fmtImportoEuro = (euro: number) => `€ ${formatoEuro.format(euro)}`;
+
 /**
  * Data e ora nel formato italiano, a partire da quello che manda il backend (ISO).
  * Se il valore non è una data valida si restituisce così com'è: meglio un testo grezzo che un
@@ -24,7 +29,7 @@ export const mascheraIban = (iban: string) => {
 export const mascheraUbo = (nome: string) => ((nome || '').trim() ? '••••••••' : '');
 
 /** Prezzo di un modulo nel portale: null vuol dire che lo studio non l'ha indicato, e lo si dice. */
-export const fmtPrezzo = (euro: number | null) => (euro == null ? 'Corrispettivo non indicato' : fmt(euro));
+export const fmtPrezzo = (euro: number | null) => (euro == null ? 'Corrispettivo non indicato' : fmtImportoEuro(euro));
 
 /** Totale dei moduli: con prezzi mancanti è la somma dei soli noti, marcata come parziale. */
 export const fmtTotaleModuli = (t: TotaleModuli) =>

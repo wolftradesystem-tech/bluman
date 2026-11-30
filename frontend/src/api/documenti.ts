@@ -67,6 +67,7 @@ export interface DocumentoProgetto {
   firmato: boolean;
   firmatoDaStudio?: boolean;
   firmatoDaCliente?: boolean;
+  puoFirmareStudio?: boolean;
   firmaStudio?: {
     signatureId: string | null;
     firmatarioNome: string | null;

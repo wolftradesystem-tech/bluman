@@ -21,7 +21,8 @@ function firma(riferimentoId: string | null, extra: Record<string, unknown> = {}
     documentoTitolo: 'Engagement Letter & Mandato Professionale',
     firmatoAt: '2026-09-08T20:29:54.000Z',
     documentoHash: 'ab'.repeat(32),
-    fileFirmatoHash: null,
+    fileFirmatoHash: 'cd'.repeat(32),
+    sigilloDigest: 'ef'.repeat(32),
     ipAddress: '1.2.3.4',
     canaleVerificato: 'email',
     standard: 'eIDAS',
@@ -44,7 +45,7 @@ describe("📄 statoFirmaLettera — la lettera firmata è quella del progetto, 
     expect(stato.eidasSeal.signatureId).toBe('SIGILLO-SES-abc');
     // La marca temporale mostrata è quella della firma, non «adesso».
     expect(stato.eidasSeal.timestampIso).toBe('2026-09-08T20:29:54.000Z');
-    expect(stato.eidasSeal.sha256Digest).toBe('ab'.repeat(32));
+    expect(stato.eidasSeal.sha256Digest).toBe('ef'.repeat(32));
   });
 
   it('una firma senza riferimento non firma nessun progetto', () => {

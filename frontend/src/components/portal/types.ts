@@ -70,4 +70,5 @@ export interface BersaglioFirma {
   ambito: AmbitoFirma;
   titolo: string;
   riferimentoId?: string;
+  versioneLettera?: string;
 }

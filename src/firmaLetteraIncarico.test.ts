@@ -1,87 +1,63 @@
-/**
- * Piano firma §8.4 (decisione del titolare, 03/10/2026) — l'impronta della lettera d'incarico
- * la calcola il server, a qualunque livello.
- *
- * La lettera è l'unico atto firmabile che **non esiste come file**: il testo delle clausole è un
- * template del portale (`frontend/src/utils/documentTemplates.ts`, voce `tmpl-engagement`)
- * riempito nel browser con i dati dell'incarico. Il server non ha niente da rileggere in
- * archivio, quindi l'impronta è quella dei **dati dell'incarico** (parti, studio, progetto,
- * moduli con i corrispettivi) più l'impronta del **testo delle clausole**, che è una costante di
- * piattaforma. Questi test inchiodano le due metà:
- *
- *  1. la costante è ancora quella del template del frontend: se qualcuno cambia una clausola
- *     del mandato e non aggiorna `LETTERA_INCARICO_TESTO_SHA256`, il test è rosso e glielo dice
- *     — altrimenti ogni firma continuerebbe a dichiarare una versione della lettera che il
- *     cliente non legge più;
- *  2. le rotte non ricevono più l'impronta dal browser: una richiesta di firma della lettera
- *     **senza** `documentoHash` non incontra più il guard dell'impronta (che resta per
- *     `addendum`), e senza il progetto incontra il rifiuto dell'incarico, non quello
- *     dell'impronta.
- *
- * In ambiente di test il database è irraggiungibile (vitest.setup): le richieste che superano le
- * validazioni si fermano sulla prima lettura Prisma con un 500 — ed è proprio questo a
- * distinguere «il guard ha lasciato passare» (500) da «il guard ha rifiutato» (400).
- */
 import { describe, it, expect, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import { buildServer } from './server.js';
 import { InMemoryApp } from './adapters/inMemoryApp.js';
 import { prisma } from './util/prismaClient.js';
 import { signJwt } from './util/jwt.js';
-import {
-  LETTERA_INCARICO_TESTO_SHA256,
-  estraiTestoLetteraIncarico,
-  improntaTestoLetteraIncarico,
-  normalizzaFineRiga,
-} from './services/letteraIncarico.js';
+import { componiLetteraIncarico } from './services/letteraIncarico.js';
 
-const RADICE = path.resolve(import.meta.dirname, '..');
+const dati = {
+  progetto: { id: 'incarico-1', nome: 'Consulenza & analisi', createdAt: new Date('2026-11-30T09:00:00Z'), valoreTotale: 1200, scontoCentesimi: 0 },
+  cliente: {
+    nome: 'Cliente <prova>', piva: null, codiceFiscale: null, sedeLegale: null, sdiCode: null,
+    referentiJson: { legaleRappresentante: 'Giulia Rossi' },
+  },
+  studio: null,
+  moduli: [{ nome: 'Piano patrimoniale', categoria: 'Consulenza', prezzo: 1200 }],
+};
 
-describe('§8.4 il testo della lettera è una costante di piattaforma, e questo test la tiene onesta', () => {
-  const sorgente = readFileSync(
-    path.join(RADICE, 'frontend', 'src', 'utils', 'documentTemplates.ts'),
-    'utf8',
-  );
-
-  it('il template della lettera si estrae ancora dal sorgente del frontend', () => {
-    const testo = estraiTestoLetteraIncarico(sorgente);
-    expect(
-      testo,
-      'La voce tmpl-engagement di documentTemplates.ts non ha più la forma attesa: ' +
-        "l'estrazione non trova la stringa contenutoHtml. Non aggiornare la costante a caso — " +
-        'controlla prima che il template della lettera sia ancora lì.',
-    ).not.toBeNull();
-    // Guardia contro un'estrazione che «riesce» su una fetta sbagliata di file.
-    expect(testo!.length).toBeGreaterThan(1000);
-    expect(testo!).toContain('LETTERA D');
+describe('Lettera d’incarico: un contenuto per anteprima e copia firmata', () => {
+  it('usa i dati risolti e mantiene distinti i riquadri del cliente e dello studio', () => {
+    const lettera = componiLetteraIncarico(dati);
+    expect(lettera.html).toContain('Cliente &lt;prova&gt;');
+    expect(lettera.html).toContain('Consulenza &amp; analisi');
+    expect(lettera.html).toContain('Piano patrimoniale');
+    expect(lettera.html).not.toMatch(/\[\[firma:|\{\{/);
+    expect(lettera.blocchi.find((blocco) => blocco.tipo === 'firma')?.slotColonne).toEqual(['studio', 'cliente']);
+    expect(JSON.stringify(lettera.blocchi)).toContain('Piano patrimoniale');
   });
 
-  it("LETTERA_INCARICO_TESTO_SHA256 è l'impronta del template della lettera", () => {
-    const impronta = improntaTestoLetteraIncarico(sorgente);
-    expect(impronta).not.toBeNull();
-    expect(
-      impronta,
-      'Il testo della lettera d\'incarico è cambiato. Aggiorna LETTERA_INCARICO_TESTO_SHA256 in ' +
-        'src/services/letteraIncarico.ts con questo valore: da lì in avanti ogni firma della ' +
-        'lettera porta un\'impronta diversa, e le firme già registrate restano con la loro, che ' +
-        'è la verità di ciò che è stato firmato allora.',
-    ).toBe(LETTERA_INCARICO_TESTO_SHA256);
+  it('cambia versione quando cambia il preventivo o l’incarico', () => {
+    const lettera = componiLetteraIncarico(dati);
+    expect(componiLetteraIncarico(dati).hash).toBe(lettera.hash);
+    const moduli = dati.moduli.map((modulo) => ({ ...modulo, prezzo: 1500 }));
+    expect(componiLetteraIncarico({ ...dati, moduli }).hash).not.toBe(lettera.hash);
+    expect(componiLetteraIncarico({ ...dati, progetto: { ...dati.progetto, scontoCentesimi: 100 } }).hash).not.toBe(lettera.hash);
+    expect(componiLetteraIncarico({ ...dati, progetto: { ...dati.progetto, id: 'incarico-2' } }).hash).not.toBe(lettera.hash);
   });
 
-  it('i fine riga non contano: un checkout CRLF e uno LF danno la stessa impronta', () => {
-    // Il file è CRLF su Windows e LF altrove. Se i fine riga entrassero nell'impronta, il
-    // presidio diventerebbe rosso al primo checkout su un altro sistema, senza che una sola
-    // clausola sia cambiata — e un presidio che grida a sproposito si impara a ignorarlo.
-    expect(normalizzaFineRiga('a\r\nb')).toBe('a\nb');
-    expect(improntaTestoLetteraIncarico(sorgente.replace(/\r\n/g, '\n'))).toBe(LETTERA_INCARICO_TESTO_SHA256);
+  it('converte prezzi e totale da centesimi, applicando lo sconto una sola volta', () => {
+    const moduli = [
+      { nome: 'Modulo A', categoria: 'Consulenza', prezzo: 350000 },
+      { nome: 'Modulo B', categoria: 'Consulenza', prezzo: 1150000 },
+    ];
+    const piena = componiLetteraIncarico({ ...dati, moduli });
+    expect(piena.html).toMatch(/Modulo A[^<]*3\.500,00\s*€/);
+    expect(piena.html).toMatch(/Modulo B[^<]*11\.500,00\s*€/);
+    expect(piena.html).toMatch(/<strong>15\.000,00\s*€<\/strong>/);
+    expect(piena.html).not.toMatch(/350\.000|1\.150\.000|1\.500\.000/);
+
+    const scontata = componiLetteraIncarico({ ...dati, moduli, progetto: { ...dati.progetto, scontoCentesimi: 12345 } });
+    expect(scontata.importi).toEqual({ totaleCentesimi: 1487655, scontoApplicatoCentesimi: 12345 });
+    expect(scontata.html).toMatch(/Sconto concordato: -123,45\s*€/);
+    expect(scontata.html).toMatch(/<strong>14\.876,55\s*€<\/strong>/);
+    expect(JSON.stringify(scontata.blocchi)).toMatch(/14\.876,55\s*€/);
   });
 
-  it("un template che interpolasse dati non si impronta: meglio l'errore di un'impronta falsa", () => {
-    // Con `${…}` il testo dipenderebbe dai dati e non sarebbe più una costante: l'impronta
-    // direbbe di coprire una clausola che invece cambia da cliente a cliente.
-    const finto = "id: 'tmpl-engagement', contenutoHtml: `clausola ${cliente.nome}`";
-    expect(estraiTestoLetteraIncarico(finto)).toBeNull();
+  it('mantiene il valore del progetto senza moduli e limita lo sconto al massimo applicabile', () => {
+    const senzaModuli = componiLetteraIncarico({ ...dati, moduli: [] });
+    expect(senzaModuli.html).toMatch(/<strong>12,00\s*€<\/strong>/);
+    const azzerata = componiLetteraIncarico({ ...dati, progetto: { ...dati.progetto, scontoCentesimi: 9999 } });
+    expect(azzerata.importi).toEqual({ totaleCentesimi: 0, scontoApplicatoCentesimi: 1200 });
   });
 });
 

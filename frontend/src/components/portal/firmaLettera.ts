@@ -28,7 +28,7 @@ export function statoFirmaLettera(
   // che `ricaricaProgetti` mette quando il cliente non ha progetti, e non deve combaciare con
   // una firma il cui riferimento fosse a sua volta vuoto.
   const firma = progettoId
-    ? firme.find((f) => f?.riferimentoId && f.riferimentoId === progettoId)
+    ? firme.find((f) => f?.riferimentoId === progettoId && f.parte !== 'studio')
     : undefined;
 
   if (!firma) return { signed: false, eidasSeal: null };
@@ -46,12 +46,13 @@ export function statoFirmaLettera(
       documentoTitolo: firma.documentoTitolo,
       timestampIso: firma.firmatoAt,
       documentoHash: firma.documentoHash,
-      sha256Digest: firma.fileFirmatoHash ?? firma.documentoHash,
+      sha256Digest: firma.sigilloDigest ?? null,
       ipAddress: firma.ipAddress ?? null,
       userAgent: null,
       canaleVerificato: firma.canaleVerificato,
       standard: firma.standard,
       fileFirmatoUrl: firma.fileFirmatoUrl,
+      fileControfirmatoUrl: firma.fileControfirmatoUrl ?? null,
     },
   };
 }

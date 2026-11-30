@@ -73,11 +73,12 @@ describe('4.3 — i dati entrano nel download come testo', () => {
 
   it('il download della lettera nel portale usa l\'HTML sanificato della vista', async () => {
     const props: any = {
-      signed: false, eidasSeal: null, clientName: 'Cliente', moduliProposti: [], totaleProposta: { totale: 0, mancanti: 0 },
+      signed: false, eidasSeal: null, clientName: 'Cliente', moduliProposti: [],
       addendumErrore: null, nuovaRichiestaAddendum: '', setNuovaRichiestaAddendum: vi.fn(), progettoAttivo: null,
       inviaNuovaRichiestaAddendum: vi.fn(), invioAddendum: false, addendumMsg: null, addendums: [],
       moduleSignatures: {}, setSelectedModule: vi.fn(),
-      getResolvedEngagementHtml: () => `<p>Lettera</p>${ATTACCO}`,
+      anteprimaLettera: { html: `<p>Lettera</p>${ATTACCO}`, versione: 'versione-test', importi: { totaleCentesimi: 0, scontoApplicatoCentesimi: 0 } },
+      erroreLettera: null, riprovaLettera: vi.fn(),
       modalitaFirma: 'otp', setModalitaFirma: vi.fn(), otpError: null, setOtpError: vi.fn(), canaliFirma: [],
       otpCanale: 'email', setOtpCanale: vi.fn(), nomeCanale: {}, usaRecapitoDiverso: false, setUsaRecapitoDiverso: vi.fn(),
       recapitoDichiarato: '', setRecapitoDichiarato: vi.fn(), canaleCorrente: undefined, botTelegram: null,

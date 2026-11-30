@@ -4,7 +4,7 @@
 import type { APIRequestContext } from '@playwright/test';
 
 export const AMBIENTE_E2E = {
-  apiBase: 'http://localhost:3000',
+  apiBase: `http://localhost:${/^\d{2,5}$/.test(process.env.E2E_API_PORT || '') ? process.env.E2E_API_PORT : '3000'}`,
   mailpit: 'http://localhost:8025',
   tenantId: '00000000-0000-0000-0000-000000000001',
   // Valori impostati dall'overlay (src/scripts/seedE2E.ts, lanciato da

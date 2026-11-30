@@ -66,7 +66,8 @@ graph TD
 ## 🎯 Stato del Progetto & Componenti Verificati
 
 ### 🧑‍💼 Portale Cliente Passwordless (6 Schede)
-- **Firma Engagement Letter**: Firma 1-click del preventivo d'ordine e della lettera di incarico con sigillo eIDAS.
+- **Firma Engagement Letter**: firma OTP della proposta con importi e sconto coerenti tra anteprima e PDF;
+  controfirma esplicita del Lead Advisor dal Vault, su una copia separata con i verbali.
 - **Avanzamento Live Lavori**: Timeline delle fasi di consulenza in corso con percentuale globale e moduli/micro-voci filtrati dinamicamente in base al progetto selezionato.
 - **Form Dati Societari**: Compilazione guidata dei dati fiscali, IBAN, legale rappresentante e UBO.
 - **Vault Documenti**: Archivio contratti, delibere ed allegati firmati.

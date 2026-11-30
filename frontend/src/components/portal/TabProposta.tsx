@@ -7,10 +7,12 @@ import { downloadRealPdf } from '../../utils/pdfGenerator';
 import { FoglioA4 } from '../documenti/FoglioA4';
 import { scomponiDocumento } from '../../../../src/util/intestazionePiede';
 import { sanitizzaHtmlDocumento } from '../../../../src/util/htmlSanitizer';
-import { getStudioInfoForTenant, getCurrentTenantId, getTenantStorageKey, BLUECODE_TENANT_ID, ANAGRAFICA_DA_COMPLETARE, ragioneSocialeDocumento } from '../../utils/tenant';
+import { getStudioInfoForTenant, ANAGRAFICA_DA_COMPLETARE } from '../../utils/tenant';
+import { scaricaDocumentoClient } from '../../api/client';
+import type { AnteprimaLetteraIncarico } from '../../api/firma';
 import type { CanaleOtp, CanaleFirma, RichiestaAddendum } from '../../api/client';
-import type { ModuloProposta, BersaglioFirma, TotaleModuli } from './types';
-import { dataOraLeggibile, fmtPrezzo, fmtTotaleModuli } from './format';
+import type { ModuloProposta, BersaglioFirma } from './types';
+import { dataOraLeggibile, fmtImportoEuro, fmtPrezzo } from './format';
 import { docBoxStyle } from './styles';
 
 export interface TabPropostaProps {
@@ -18,7 +20,6 @@ export interface TabPropostaProps {
   eidasSeal: any;
   clientName: string;
   moduliProposti: ModuloProposta[];
-  totaleProposta: TotaleModuli;
   addendumErrore: string | null;
   nuovaRichiestaAddendum: string;
   setNuovaRichiestaAddendum: (testo: string) => void;
@@ -29,7 +30,9 @@ export interface TabPropostaProps {
   addendums: RichiestaAddendum[];
   moduleSignatures: Record<string, { firmato: boolean; dataFirma: string; signerName: string }>;
   setSelectedModule: (modulo: ModuloProposta | null) => void;
-  getResolvedEngagementHtml: () => string;
+  anteprimaLettera: AnteprimaLetteraIncarico | null;
+  erroreLettera: string | null;
+  riprovaLettera: () => void;
   modalitaFirma: 'otp' | 'manuale_scansionata' | 'qualificata_esterna';
   setModalitaFirma: (modalita: 'otp' | 'manuale_scansionata' | 'qualificata_esterna') => void;
   otpError: string | null;
@@ -63,7 +66,6 @@ export function TabProposta({
   eidasSeal,
   clientName,
   moduliProposti,
-  totaleProposta,
   addendumErrore,
   nuovaRichiestaAddendum,
   setNuovaRichiestaAddendum,
@@ -74,7 +76,9 @@ export function TabProposta({
   addendums,
   moduleSignatures,
   setSelectedModule,
-  getResolvedEngagementHtml,
+  anteprimaLettera,
+  erroreLettera,
+  riprovaLettera,
   modalitaFirma,
   setModalitaFirma,
   otpError,
@@ -106,11 +110,11 @@ export function TabProposta({
   // Un mandato salvato prima di §39 non li ha: torna tutto come corpo, come si vedeva prima.
   // Sanitizzato come la vista gemella del fascicolo (`DocumentiTab.tsx`): questo HTML finisce in
   // `dangerouslySetInnerHTML` nel portale cliente, dove il token di sessione vive in localStorage.
-  // L'engagement interpola dati di tenant/cliente (nome progetto, ragione sociale digitata dal
-  // cliente) senza escape: senza l'allowlist, un markup attivo in quei campi si eseguirebbe qui.
   // 4.3 — lo stesso HTML sanificato va anche nei download: il PDF passa da innerHTML (pdfA4.ts).
-  const htmlProposta = sanitizzaHtmlDocumento(getResolvedEngagementHtml());
+  const htmlProposta = sanitizzaHtmlDocumento(anteprimaLettera?.html ?? '');
   const partiProposta = scomponiDocumento(htmlProposta);
+  const importi = anteprimaLettera?.importi;
+  const urlFirmata = eidasSeal?.fileControfirmatoUrl || eidasSeal?.fileFirmatoUrl;
 
   /**
    * Il bersaglio della firma del mandato: ambito, titolo **e il progetto**.
@@ -126,6 +130,7 @@ export function TabProposta({
     ambito: 'engagement_letter',
     titolo: TITOLO_MANDATO,
     riferimentoId: idProgettoAttivo,
+    versioneLettera: anteprimaLettera?.versione,
   };
 
   return (
@@ -138,7 +143,7 @@ export function TabProposta({
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
                   <span style={{ background: 'var(--green)', color: 'var(--pill-green-bg)', fontSize: 10, fontWeight: 800, padding: '3px 8px', borderRadius: 12, textTransform: 'uppercase' }}>
-                    🔒 FIRMATO & CONGELATO (v1.0)
+                    {eidasSeal?.fileControfirmatoUrl ? '🔒 Controfirmata dallo studio' : '🔒 Firma del cliente registrata'}
                   </span>
                   {/* Repertorio e marca temporale vengono dal sigillo di firma emesso dal server
                       (/portal/verify-otp-and-sign). Prima erano cablati: mostravano data, ora e
@@ -150,7 +155,7 @@ export function TabProposta({
                 <h3 style={{ fontSize: 17, fontWeight: 700, color: 'var(--pill-green-fg)', margin: 0 }}>Engagement Letter & Proposta d'Ordine Iniziale (v1.0)</h3>
                 {eidasSeal?.timestampIso ? (
                   <div style={{ fontSize: 11, color: 'var(--pill-green-fg)', marginTop: 4 }}>
-                    Stipulato il: <strong>{new Date(eidasSeal.timestampIso).toLocaleString('it-IT')}</strong>
+                    Firmato dal cliente il: <strong>{new Date(eidasSeal.timestampIso).toLocaleString('it-IT')}</strong>
                     {eidasSeal.sha256Digest && <> · Sigillo HMAC-SHA256: <span style={{ fontFamily: 'monospace' }}>{String(eidasSeal.sha256Digest).slice(0, 16)}…</span></>}
                   </div>
                 ) : (
@@ -160,71 +165,25 @@ export function TabProposta({
                   </div>
                 )}
               </div>
-              <div style={{ display: 'flex', gap: 10 }}>
+              {urlFirmata ? (
                 <button
-                  onClick={async () => {
-                    const studio = getStudioInfoForTenant();
-                    const isBC = getCurrentTenantId() === BLUECODE_TENANT_ID;
-                    const rawLogo = localStorage.getItem(getTenantStorageKey('bluman_logo_url')) || (isBC ? `${window.location.origin}/logo.png` : '');
-                    const logoHtml = rawLogo
-                      ? `<img src="${rawLogo}" alt="Logo dello studio" style="max-height:55px;max-width:220px;object-fit:contain;margin-bottom:8px;display:block;" />`
-                      : `<div style="font-size:20px;font-weight:800;color:#1e1b4b;margin-bottom:8px;">🏛 ${ragioneSocialeDocumento(studio.ragioneSociale, true)}</div>`;
-                    const htmlContent = `
-                      <div style="border-bottom:2px solid #0f172a;padding-bottom:15px;display:flex;justify-content:space-between;align-items:flex-start;">
-                        <div>
-                          ${logoHtml}
-                          <div style="font-size:20px;font-weight:800;color:#1e1b4b;">${ragioneSocialeDocumento(studio.ragioneSociale, true)} — ADVISORY</div>
-                          <div style="font-size:11px;color:#475569;margin-top:2px;">${studio.sedeLegale}</div>
-                        </div>
-                        <div style="text-align:right;">
-                          <div style="font-size:16px;font-weight:800;color:#4338ca;">ENGAGEMENT LETTER v1.0 (CONGELATO)</div>
-                          <div style="font-size:12px;font-weight:700;margin-top:2px;">Cliente: ${clientName}</div>
-                          <div style="font-size:10px;color:#166534;margin-top:2px;">✓ FIRMATO DIGITALMENTE E CONGELATO</div>
-                        </div>
-                      </div>
-                      <p style="margin-top:20px;line-height:1.6;">Si attesta la stipula ed il congelamento immutabile dell'Engagement Letter professionale per l'avvio delle attività di consulenza patrimoniale.</p>
-                    `;
-                    // Le evidenze di firma vengono SOLO dal sigillo di firma emesso dal server.
-                    // Prima erano due firmatari cablati con data e indirizzi IP inventati, e la
-                    // controfirma dello studio non esiste in nessun registro: il PDF attestava
-                    // una firma che nessuno aveva apposto. Senza sigillo il PDF esce senza
-                    // pagina di evidenze, non con evidenze finte.
-                    const evidenzeFirma = eidasSeal?.timestampIso
-                      ? [{
-                          signerName: eidasSeal.signerName || clientName,
-                          signerRole: 'Cliente Incarico (Legale Rappresentante)',
-                          timestamp: new Date(eidasSeal.timestampIso).toLocaleString('it-IT'),
-                          ipAddress: eidasSeal.ipAddress || 'non registrato',
-                        }]
-                      : [];
-                    await downloadRealPdf(`Engagement_Letter_v1.0_${clientName.replace(/\s+/g, '_')}`, htmlContent, evidenzeFirma);
-                  }}
-                  style={{ background: 'var(--green)', color: '#fff', border: 'none', padding: '8px 16px', borderRadius: 8, fontSize: 11, fontWeight: 700, cursor: 'pointer' }}
+                  type="button"
+                  onClick={() => scaricaDocumentoClient(urlFirmata, urlFirmata.split('?')[0].split('/').pop())}
+                  style={{ background: 'var(--green)', color: 'var(--pill-green-bg)', border: 'none', padding: '8px 16px', borderRadius: 8, fontSize: 11, fontWeight: 700, cursor: 'pointer' }}
                 >
-                  📥 Scarica PDF Contratto Congelato v1.0
+                  {eidasSeal?.fileControfirmatoUrl ? '📥 Scarica lettera controfirmata' : '📥 Scarica lettera firmata'}
                 </button>
-              </div>
+              ) : (
+                <p>Firma registrata, ma la copia firmata non è disponibile. Consulta in Documenti l'eventuale verbale di firma.</p>
+              )}
             </div>
 
-            <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--pill-green-fg)', textTransform: 'uppercase', marginBottom: 8 }}>
-              Moduli Inclusi nel Contratto Base (Stipula Iniziale):
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 14 }}>
-              {moduliProposti.length === 0 ? (
-                <div style={{ fontSize: 11.5, color: 'var(--muted)', background: 'rgba(0,0,0,0.2)', padding: '10px 12px', borderRadius: 6 }}>
-                  Nessun modulo è ancora stato istanziato su questo progetto: l'elenco delle
-                  prestazioni comparirà qui appena lo Studio lo predispone.
-                </div>
-              ) : moduliProposti.map((m, idx) => (
-                <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, background: 'rgba(0,0,0,0.2)', padding: '6px 12px', borderRadius: 6 }}>
-                  <span>✓ {m.nome} ({m.cat})</span>
-                  <span style={{ fontWeight: 700 }}>{fmtPrezzo(m.prezzo)}</span>
-                </div>
-              ))}
-            </div>
-            <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--green)', textAlign: 'right' }}>
-              Valore Base Congelato: {fmtTotaleModuli(totaleProposta)}
-            </div>
+            {urlFirmata && <p>Le prestazioni e gli importi concordati sono nella copia firmata.</p>}
+            {eidasSeal?.fileFirmatoUrl && eidasSeal?.fileControfirmatoUrl && (
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => scaricaDocumentoClient(eidasSeal.fileFirmatoUrl)}>
+                Scarica la copia firmata dal cliente
+              </button>
+            )}
           </div>
 
           {/* 📜 ADDENDUM D'ORDINE — richieste del cliente gestite dallo studio (§2.5) */}
@@ -415,12 +374,22 @@ export function TabProposta({
           <div style={{ background: 'linear-gradient(135deg,var(--surface-1),var(--surface-1))', border: '1px solid var(--card2)', borderRadius: 14, padding: '18px 22px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24, flexWrap: 'wrap', gap: 12 }}>
             <div>
               <div style={{ fontSize: 12, color: 'var(--indigo-l)', fontWeight: 600 }}>Totale della proposta</div>
-              <div style={{ fontSize: 11, color: 'var(--indigo-l)', opacity: 0.8, marginTop: 2 }}>Nessun costo nascosto. Include assistenza fino al completamento.</div>
+              {importi != null && importi.scontoApplicatoCentesimi > 0 && (
+                <div style={{ fontSize: 11, color: 'var(--indigo-l)', marginTop: 2 }}>
+                  Sconto concordato: −{fmtImportoEuro(importi.scontoApplicatoCentesimi / 100)}
+                </div>
+              )}
             </div>
-            <div style={{ fontSize: 26, fontWeight: 800 }}>{fmtTotaleModuli(totaleProposta)}</div>
+            <div style={{ fontSize: 26, fontWeight: 800 }}>{importi ? fmtImportoEuro(importi.totaleCentesimi / 100) : 'Non disponibile'}</div>
           </div>
 
-          {anagraficaStudio !== 'ok' ? <AvvisoAnagraficaStudio stato={anagraficaStudio} onRiprova={riprovaAnagraficaStudio} /> : (<>
+          {anagraficaStudio !== 'ok' ? <AvvisoAnagraficaStudio stato={anagraficaStudio} onRiprova={riprovaAnagraficaStudio} /> : !anteprimaLettera ? (
+            erroreLettera ? (
+              <div role="alert">{erroreLettera} <button type="button" onClick={riprovaLettera}>Riprova</button></div>
+            ) : (
+              <p role="status">{idProgettoAttivo ? 'Caricamento della lettera d’incarico…' : 'Seleziona un progetto per visualizzare la lettera d’incarico.'}</p>
+            )
+          ) : (<>
           {/* 📜 VISUALIZZATORE DOCUMENTALE ENGAGEMENT LETTER A4 */}
           <div style={{ marginTop: 24, marginBottom: 24 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 10 }}>

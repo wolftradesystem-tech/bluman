@@ -1,5 +1,5 @@
 import React, { useRef, useState, useMemo } from 'react';
-import { firmaStudioDocumentoApi, richiediOtpStudioApi, type FirmaStudioPayload, type DocumentoProgetto } from '../../api/documenti';
+import { firmaStudioDocumentoApi, richiediOtpStudioApi, urlDocumentoAssoluto, type FirmaStudioPayload, type DocumentoProgetto } from '../../api/documenti';
 import { SmoothStrokeTracker, getCanvasCoordinates } from '../../utils/smoothSignature';
 import { toast } from '../ui/ToastProvider';
 
@@ -10,6 +10,7 @@ interface FirmaStudioModalProps {
 }
 
 export function FirmaStudioModal({ doc, onClose, onSigned }: FirmaStudioModalProps) {
+  const controfirmaProposta = doc.tipo === 'firmato';
   const user = useMemo(() => {
     try {
       const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('bluman_user') : null;
@@ -248,7 +249,7 @@ export function FirmaStudioModal({ doc, onClose, onSigned }: FirmaStudioModalPro
         >
           <div>
             <div style={{ fontSize: 16, fontWeight: 800, color: 'var(--pill-sky-fg)', display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span>🏛️ Sottoscrizione Documento — Studio BluMan</span>
+              <span>{controfirmaProposta ? '🏛️ Controfirma della proposta' : '🏛️ Sottoscrizione Documento — Studio BluMan'}</span>
             </div>
             <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 2 }}>
               Firmatario: <strong style={{ color: 'var(--text)' }}>{user?.nome || 'Operatore di Studio'}</strong> ({user?.email})
@@ -274,7 +275,9 @@ export function FirmaStudioModal({ doc, onClose, onSigned }: FirmaStudioModalPro
         {/* Modal Body */}
         <div style={{ padding: 20, overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: 16 }}>
           {/* Selettore Modalità */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6, background: 'var(--pill-slate-bg)', padding: 4, borderRadius: 10 }}>
+          {controfirmaProposta ? (
+            <p>Controfirmi la <a href={urlDocumentoAssoluto(doc.fileBozzaUrl || doc.fileUrl)} target="_blank" rel="noopener noreferrer">lettera archiviata e firmata dal cliente</a>. La copia e il verbale del cliente restano invariati.</p>
+          ) : <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6, background: 'var(--pill-slate-bg)', padding: 4, borderRadius: 10 }}>
             <button
               type="button"
               onClick={() => setModalita('grafometrica')}
@@ -343,7 +346,7 @@ export function FirmaStudioModal({ doc, onClose, onSigned }: FirmaStudioModalPro
             >
               🖨️ Cartacea Scan
             </button>
-          </div>
+          </div>}
 
           {/* Qualifica / Ruolo firmatario */}
           <div>
@@ -650,7 +653,7 @@ export function FirmaStudioModal({ doc, onClose, onSigned }: FirmaStudioModalPro
               gap: 6,
             }}
           >
-            {loading ? 'Apposizione in corso...' : '🏛️ Apponi Firma Studio'}
+            {loading ? 'Apposizione in corso...' : controfirmaProposta ? '🏛️ Controfirma la proposta' : '🏛️ Apponi Firma Studio'}
           </button>
         </div>
       </div>

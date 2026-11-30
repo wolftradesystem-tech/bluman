@@ -77,6 +77,10 @@ sessioni precedenti incrementando `sessionVersion`.
 
 ---
 
+Per abilitare la controfirma della proposta, configura dall'amministrazione della piattaforma
+l'email del **Lead Advisor** del tenant: deve coincidere con l'account advisor che firmerà dal Vault.
+Non è necessaria una migrazione per questa funzione; le lettere già firmate non vengono riscritte.
+
 ## 🔑 Accesso: come si ottengono le credenziali
 
 Non esiste nessuna credenziale precaricata, né in questo file né nel codice (§23). Fino

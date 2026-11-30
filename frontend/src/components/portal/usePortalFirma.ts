@@ -375,6 +375,7 @@ export function usePortalFirma({
         canale: canaleDaUsare,
         ambito: bersaglio.ambito,
         riferimentoId: bersaglio.riferimentoId,
+        versioneLettera: bersaglio.versioneLettera,
         recapitoDichiarato: usaRecapitoDiverso && recapitoDichiarato.trim() ? recapitoDichiarato.trim() : undefined,
         // Fase 3 FEA (misura 1): l'identità con cui il cliente dichiara di firmare —
         // scelta nell'elenco chiuso esposto da canali-firma. Il server la valida.
@@ -415,6 +416,7 @@ export function usePortalFirma({
     try {
       const res = await verifyPortalOtpAndSignApi({
         otp: otpCode,
+        versioneLettera: bersaglioFirma.versioneLettera,
         documentoHash: await improntaDelBersaglio(bersaglioFirma),
         // Fase 3 FEA (misura 1): firma con l'identità scelta nell'elenco chiuso, e con
         // l'eventuale documento di riconoscimento che il server scandisce e lega al sigillo.
@@ -534,6 +536,7 @@ export function usePortalFirma({
       // difetto: `signed` era per cliente, quindi una firma vecchia marcava come firmato ogni
       // progetto successivo. Rileggendo, la verità è una sola e sta a database.
       await caricaFirmeLettera(clientObj?.id);
+      await caricaDocumenti(clientObj?.id);
       await ricaricaDopoFirma();
     } catch (err) {
       console.warn('Aggiornamento vista post-firma non riuscito (la firma è comunque registrata):', err);

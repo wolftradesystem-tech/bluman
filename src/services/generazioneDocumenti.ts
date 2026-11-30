@@ -19,6 +19,7 @@
 import PDFDocument from 'pdfkit';
 import PizZip from 'pizzip';
 import Docxtemplater from 'docxtemplater';
+import { scriviVerbaleFirma, type DatiVerbaleFirma } from './verbaleFirma.js';
 import {
   TAG_SLOT_FIRMA,
   marcatoreSlot,
@@ -674,7 +675,12 @@ function renderizzaCronologiaFirme(doc: PDFKit.PDFDocument, cronologia: RigaCron
   });
 }
 
-export async function generaPdfDocumento(blocchi: BloccoDocumento[], firme?: FirmeDaApporre, cronologia?: RigaCronologiaFirma[]): Promise<Buffer> {
+export async function generaPdfDocumento(
+  blocchi: BloccoDocumento[],
+  firme?: FirmeDaApporre,
+  cronologia?: RigaCronologiaFirma[],
+  verbali?: DatiVerbaleFirma[],
+): Promise<Buffer> {
   if (!blocchi.length) throw new Error('Nessun contenuto da generare: il documento è vuoto.');
   const doc = new PDFDocument({ size: 'A4', margin: MARGINE, compress: false, bufferPages: true });
   const larghezzaUtile = doc.page.width - MARGINE * 2;
@@ -700,6 +706,10 @@ export async function generaPdfDocumento(blocchi: BloccoDocumento[], firme?: Fir
   // §WF-DOC — cronologia delle firme in coda al documento finale (se fornita).
   if (cronologia && cronologia.length > 0) {
     renderizzaCronologiaFirme(doc, cronologia, larghezzaUtile);
+  }
+  for (const verbale of verbali ?? []) {
+    doc.addPage();
+    scriviVerbaleFirma(doc, verbale);
   }
   return pdfDocToBuffer(doc);
 }

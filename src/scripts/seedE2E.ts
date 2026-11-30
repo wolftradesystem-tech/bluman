@@ -75,6 +75,8 @@ async function main(): Promise<void> {
   const tenant = await prisma.tenant.update({
     where: { id: E2E_TENANT_ID },
     data: {
+      leadAdvisorNome: 'Avv. Lorenzo Marino',
+      leadAdvisorEmail: 'lorenzo.marino@bluecode.advisory',
       smtpHost: '127.0.0.1',
       smtpPort: 1025,
       smtpSecure: false,
@@ -93,6 +95,10 @@ async function main(): Promise<void> {
   });
   const lorenzo = await prisma.user.update({
     where: { email: 'lorenzo.marino@bluecode.advisory' },
+    data: { passwordHash: hash, stato: 'attivo' },
+  });
+  await prisma.user.update({
+    where: { email: 'elena.russo@bluecode.advisory' },
     data: { passwordHash: hash, stato: 'attivo' },
   });
   console.log(`✓ ${mario.email}: stato invitato (flusso cambio password)`);

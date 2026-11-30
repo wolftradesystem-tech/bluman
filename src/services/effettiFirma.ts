@@ -12,7 +12,7 @@
 
 import { prisma } from '../util/prismaClient.js';
 import { uploadDocumento } from './storageService.js';
-import { generaPdfVerbaleFirma, type DatiMarcaTemporaleVerbale } from './verbaleFirma.js';
+import { generaPdfVerbaleFirma, type DatiMarcaTemporaleVerbale, type DatiVerbaleFirma } from './verbaleFirma.js';
 import { blocchiSalvati, haSlotFirma } from './copiaFirmata.js';
 import { notificaCliente } from './notificheService.js';
 import { recordAudit } from '../util/serverHelpers.js';
@@ -118,7 +118,7 @@ export async function generaVerbaleDiFirma(params: {
    * Il verbale la cita com'è: un fallimento dichiarato non è un difetto del verbale.
    */
   marcaTemporale?: MarcaTemporalePerVerbale | null;
-}): Promise<void> {
+}): Promise<DatiVerbaleFirma | null> {
   const { tenantId, clienteId, clienteNome, firma, sigilloDigest, ambito, riferimentoId, marcaTemporale } = params;
   try {
     // 1. Collocazione nel fascicolo: il verbale segue il documento che certifica. Per il
@@ -147,10 +147,11 @@ export async function generaVerbaleDiFirma(params: {
       // ciò che il 02/10/2026 faceva risultare firmato «prova server», ed è il motivo per
       // cui ora la lettera non si firma più senza sapere su quale incarico.
       const incaricato = await prisma.progetto.findFirst({
-        where: { id: riferimentoId, tenantId },
+        where: { id: riferimentoId, tenantId, clienteId },
         select: { id: true },
       });
-      progettoId = incaricato?.id ?? null;
+      if (!incaricato) return null;
+      progettoId = incaricato.id;
     }
     if (!progettoId && !microvoceProgettoId) {
       const progetto = await prisma.progetto.findFirst({
@@ -187,15 +188,13 @@ export async function generaVerbaleDiFirma(params: {
     }
 
     // 3. Il PDF. compress: false — è un atto che deve restare ispezionabile sul file.
-    const pdf = await generaPdfVerbaleFirma({
+    const datiVerbale: DatiVerbaleFirma = {
       signatureId: firma.signatureId,
       tipoFirma: firma.tipoFirma,
       standard: firma.standard,
       valoreLegale: firma.valoreLegale ?? null,
       documentoTitolo: firma.documentoTitolo,
       documentoHash: firma.documentoHash,
-      // §8.4 — l'ambito dice al verbale cosa copre l'impronta: per la lettera d'incarico non è
-      // l'impronta di un file, perché la lettera non è archiviata.
       ambito,
       firmatarioNome: firma.firmatarioNome,
       firmatarioRuolo: firma.firmatarioRuolo,
@@ -216,7 +215,8 @@ export async function generaVerbaleDiFirma(params: {
       // Marca temporale: il builder cita la sezione solo se una marca esiste o se la
       // richiesta è fallita (e allora ne dichiara il motivo).
       marcaTemporale: marcaTemporale ?? null,
-    });
+    };
+    const pdf = await generaPdfVerbaleFirma(datiVerbale);
 
     // 4. Upload + riga Documento. statoDoc 'pubblicato': il verbale è visibile subito al
     //    cliente, non passa da bozza perché non c'è revisione possibile su un atto
@@ -262,9 +262,11 @@ export async function generaVerbaleDiFirma(params: {
       corpo: `Il verbale della firma su «${firma.documentoTitolo}» è disponibile nel tuo fascicolo documenti.`,
       link: '/portal/documents',
     }).catch(() => {});
+    return datiVerbale;
   } catch (err) {
     // Il verbale è documentazione della firma, non un suo elemento costitutivo: se la
     // generazione fallisce il sigillo e la firma restano pienamente validi.
     console.error('Verbale di firma non generato: la firma resta valida', firma.signatureId, err);
+    return null;
   }
 }

@@ -530,14 +530,14 @@ SHA-256 del documento.
                     ✏️ Studio
                   </button>
 
-                  {doc.dbDoc && !doc.dbDoc.firmatoDaStudio && (
+                  {doc.dbDoc?.puoFirmareStudio && (
                     <button
                       type="button"
                       onClick={() => setDocPerFirmaStudio(doc.dbDoc)}
                       className="btn btn-secondary btn-sm"
                       title="Apponi la firma dello studio / professionista incaricato sul documento"
                     >
-                      ✍️ Firma Studio
+                      {doc.dbDoc.tipo === 'firmato' ? '✍️ Controfirma proposta' : '✍️ Firma Studio'}
                     </button>
                   )}
 
@@ -630,14 +630,14 @@ SHA-256 del documento.
                       </td>
                       <td style={{ padding: '12px', textAlign: 'right' }}>
                         <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-                          {doc.dbDoc && !doc.dbDoc.firmatoDaStudio && (
+                          {doc.dbDoc?.puoFirmareStudio && (
                             <button
                               type="button"
                               onClick={() => setDocPerFirmaStudio(doc.dbDoc)}
                               className="btn btn-secondary btn-sm"
                               title="Apponi la firma dello studio / professionista incaricato sul documento"
                             >
-                              ✍️ Firma Studio
+                              {doc.dbDoc.tipo === 'firmato' ? '✍️ Controfirma proposta' : '✍️ Firma Studio'}
                             </button>
                           )}
                           <button

@@ -43,6 +43,7 @@ import { GeneraDocumentoSchema } from '../schemas/documenti.schema.js';
 import { sanitizzaHtmlDocumento } from '../util/htmlSanitizer.js';
 import { credenzialiCanali, inviaCodiceOtp } from '../services/otpDispatch.js';
 import { creaOtp, annullaOtp } from '../services/otpService.js';
+import { TIPO_SNAPSHOT_LETTERA, utenteTitolareStudio } from '../services/letteraIncarico.js';
 
 // Split di settembre 2026 (regola 8): firma-studio, nuova-versione e richieste-modifica
 // vivono in `src/routes/documentiFirmaStudio.ts`. Questo file resta il fascicolo:
@@ -184,6 +185,21 @@ export async function registraRotteDocumenti(server: FastifyInstance): Promise<v
           }
         }
 
+        const puoFirmareComeStudio = req.ruolo === 'advisor' || req.ruolo === 'super_admin';
+        const originaliFirmati = documenti.filter((doc) =>
+          doc.tipo === 'firmato' && doc.statoDoc === 'firmato' && !doc.documentoPadreId && !doc.isArchiviato && !firmaStudioPerDocumento.has(doc.id),
+        );
+        const lettereControfirmabili = req.ruolo === 'advisor' && originaliFirmati.length && await utenteTitolareStudio(tenantId, req.userId)
+          ? await prisma.documento.findMany({
+              where: {
+                tenantId, id: { in: originaliFirmati.map((doc) => doc.id) },
+                contenutoBlocchiJson: { path: ['tipo'], equals: TIPO_SNAPSHOT_LETTERA },
+              },
+              select: { id: true },
+            })
+          : [];
+        const idLettereControfirmabili = new Set(lettereControfirmabili.map((doc) => doc.id));
+
         return reply.send({
           ok: true,
           documenti: documenti.map((d) => {
@@ -192,11 +208,9 @@ export async function registraRotteDocumenti(server: FastifyInstance): Promise<v
             const firma = fCliente || fStudio;
             const copia = copiaPerPadre.get(d.id);
             const isFirmato = Boolean(fCliente) || Boolean(fStudio) || d.tipo === 'firmato' || d.statoDoc === 'firmato';
-            const urlAttoFirmato =
-              firma?.fileFirmatoUrl ||
-              copia?.filePdfUrl ||
-              copia?.fileUrl ||
-              (d.tipo === 'firmato' ? d.filePdfUrl || d.fileUrl : null);
+            const urlAttoFirmato = d.tipo === 'firmato'
+              ? d.filePdfUrl || d.fileUrl
+              : firma?.fileFirmatoUrl || copia?.filePdfUrl || copia?.fileUrl || null;
             const urlPdfEffettivo = isFirmato && urlAttoFirmato ? urlAttoFirmato : (d.filePdfUrl || d.fileUrl);
 
             // Come /portal/documenti: la firma HMAC degli URL /uploads/ va rinnovata alla lettura.
@@ -211,6 +225,10 @@ export async function registraRotteDocumenti(server: FastifyInstance): Promise<v
               firmato: isFirmato,
               firmatoDaCliente: Boolean(fCliente),
               firmatoDaStudio: Boolean(fStudio),
+              puoFirmareStudio: puoFirmareComeStudio && !fStudio && !d.isArchiviato &&
+                d.tipo !== 'verbale_firma' && d.statoDoc !== 'bozza' && d.statoDoc !== 'in_revisione' &&
+                d.statoScansione !== 'in_corso' && d.statoScansione !== 'infetto' &&
+                (d.tipo !== 'firmato' || idLettereControfirmabili.has(d.id)),
               firmaStudio: fStudio
                 ? {
                     signatureId: fStudio.signatureId,
@@ -908,6 +926,10 @@ export async function registraRotteDocumenti(server: FastifyInstance): Promise<v
       const clienteId = doc.progetto?.clienteId || doc.microvoceProgetto?.moduloProgetto?.progetto?.clienteId;
       if (!clienteId) {
         return reply.code(400).send({ errore: 'Impossibile determinare il cliente collegato al fascicolo del documento.' });
+      }
+
+      if (doc.tipo === 'verbale_firma' || doc.tipo === 'firmato') {
+        return reply.code(409).send({ errore: 'Il codice di firma studio è disponibile solo sul documento originale del Vault.' });
       }
 
       const utente = await prisma.user.findUnique({

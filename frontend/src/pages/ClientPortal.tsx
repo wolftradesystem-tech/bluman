@@ -1,4 +1,4 @@
-import { letteraIncaricoHtml } from '../components/portal/letteraIncaricoHtml';
+import { useAnteprimaLetteraIncarico } from '../components/portal/useAnteprimaLetteraIncarico';
 import React, { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { DigitalSignatureModal } from '../components/DigitalSignatureModal';
@@ -13,7 +13,7 @@ import {
 } from '../api/client';
 import type { DocumentoPortale } from '../api/client';
 import type { ModuloProposta, PortalTab } from '../components/portal/types';
-import { mapProjectToPortalModules, totaleModuli } from '../components/portal/mapPortalModules';
+import { mapProjectToPortalModules } from '../components/portal/mapPortalModules';
 import { mascheraIban, mascheraUbo } from '../components/portal/format';
 import {
   portalWrapperStyle,
@@ -248,8 +248,6 @@ export function ClientPortal() {
     void loadPortalData(clienteId);
   };
 
-  const totaleProposta = totaleModuli(moduliProposti);
-
   /** Progetto attualmente scelto nel selettore, con l'avanzamento che il backend ha calcolato. */
   const progettoAttivo = clientProjects.find((p: any) => String(p.id) === String(selectedProjectId)) || clientProjects[0] || null;
 
@@ -365,14 +363,14 @@ export function ClientPortal() {
     }
   };
 
-  // La lettera d'incarico composta nel browser (`letteraIncaricoHtml.ts`); lo studio è quello del
-  // database, copiato in locale da `useContattiStudioPortale` prima che la lettera si mostri.
-  const getResolvedEngagementHtml = () =>
-    letteraIncaricoHtml({ moduliProposti, totaleProposta, clientObj, clientName, formData, progettoAttivo });
+  const anteprimaLettera = useAnteprimaLetteraIncarico(
+    isAuthenticated && !signed && progettoAttivo?.id ? String(progettoAttivo.id) : undefined,
+    clientObj?.id,
+  );
 
   // Firma elettronica del portale (SES/FEA/FEQ): canali, OTP, firma con file, bersaglio,
   // estratti in `usePortalFirma`. La chiamata sta qui, e non accanto agli altri hook,
-  // perché riceve `ricaricaDopoFirma` e `getResolvedEngagementHtml`, dichiarate solo
+  // perché riceve `ricaricaDopoFirma`, dichiarata solo
   // poco sopra: spostarla prima le referenzerebbe prima della loro inizializzazione.
   const {
     otpModalOpen,
@@ -432,7 +430,7 @@ export function ClientPortal() {
     caricaDocumenti,
     caricaFirmeModuli,
     ricaricaDopoFirma,
-    getResolvedEngagementHtml,
+    getResolvedEngagementHtml: () => anteprimaLettera.anteprimaLettera?.html ?? '',
   });
 
   // Qui c'era `getResolvedDocumentHtml`: per un documento del fascicolo componeva un testo
@@ -542,7 +540,6 @@ export function ClientPortal() {
             eidasSeal={eidasSeal}
             clientName={clientName}
             moduliProposti={moduliProposti}
-            totaleProposta={totaleProposta}
             addendumErrore={addendumErrore}
             nuovaRichiestaAddendum={nuovaRichiestaAddendum}
             setNuovaRichiestaAddendum={setNuovaRichiestaAddendum}
@@ -553,7 +550,7 @@ export function ClientPortal() {
             addendums={addendums}
             moduleSignatures={moduleSignatures}
             setSelectedModule={setSelectedModule}
-            getResolvedEngagementHtml={getResolvedEngagementHtml}
+            {...anteprimaLettera}
             modalitaFirma={modalitaFirma}
             setModalitaFirma={setModalitaFirma}
             otpError={otpError}
