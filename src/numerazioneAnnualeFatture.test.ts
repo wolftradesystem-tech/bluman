@@ -21,6 +21,7 @@ const db = vi.hoisted(() => ({
   /** La riga letta per id (bozza da emettere, o fattura origine di una NC). */
   perId: null as any,
   createRicevuti: [] as any[],
+  updateRicevuti: [] as any[],
   contratti: new Map<string, any>(),
 }));
 
@@ -73,7 +74,10 @@ vi.mock('./util/prismaClient.js', () => {
         db.createRicevuti.push(args);
         return { id: `f-creata-${db.createRicevuti.length}`, ...args.data };
       },
-      update: async (args: any) => ({ ...db.perId, ...args.data }),
+      update: async (args: any) => {
+        db.updateRicevuti.push(args);
+        return { ...db.perId, ...args.data };
+      },
       count: async () => 0,
       findMany: async () => [],
     },
@@ -169,6 +173,8 @@ const bozza = (serie = 'FT') => ({
   serie,
   tipoDocumento: serie === 'NC' ? 'nota_credito' : 'fattura',
   stato: 'bozza',
+  statoSdi: 'n_a',
+  _count: { noteCredito: 0, scadenzeIncasso: 0, registrazioniIncasso: 0, movimentiPrimaNota: 0 },
   numeroProgressivoSerie: 99,
   numero: `BOZZA-${serie}-99`,
   data: new Date(2026, 5, 20),
@@ -179,7 +185,7 @@ const bozza = (serie = 'FT') => ({
   scadenzeIncasso: [],
 });
 
-async function chiama(url: string, payload: any = {}) {
+async function chiama(url: string, payload: any = {}, method: 'POST' | 'PUT' | 'DELETE' = 'POST') {
   const { buildServer } = await import('./server.js');
   const { signJwt } = await import('./util/jwt.js');
   const server = buildServer({} as any);
@@ -192,7 +198,7 @@ async function chiama(url: string, payload: any = {}) {
     sessionVersion: 0,
   });
   return server.inject({
-    method: 'POST',
+    method,
     url,
     headers: { authorization: `Bearer ${token}` },
     payload,
@@ -204,6 +210,7 @@ describe('la numerazione riparte a ogni gennaio', () => {
     db.emesse = [];
     db.perId = bozza();
     db.createRicevuti = [];
+    db.updateRicevuti = [];
     db.contratti.clear();
     // Solo `Date` è finto: fingere anche i timer farebbe scadere le attese interne del server.
     vi.useFakeTimers({ toFake: ['Date'] });
@@ -257,19 +264,85 @@ describe('la numerazione riparte a ogni gennaio', () => {
     expect(res.json().fattura.numero).toBe('FT-2027/001');
   });
 
+  it.each([
+    ['noteCredito', 'note di credito'], ['scadenzeIncasso', 'rate'],
+    ['registrazioniIncasso', 'incassi o storni'], ['movimentiPrimaNota', 'Prima Nota'],
+  ])('blocca le scritture sulla bozza con %s', async (relazione, motivo) => {
+    db.perId._count[relazione] = 1;
+    for (const [metodo, suffisso] of [['PUT', ''], ['DELETE', ''], ['POST', '/emetti']] as const) {
+      const res = await chiama(`/invoices/f-bozza${suffisso}`, {}, metodo);
+      expect(res.statusCode).toBe(409);
+      expect(res.json().errore).toContain(motivo);
+    }
+    expect(db.createRicevuti).toHaveLength(0);
+    expect(db.updateRicevuti).toHaveLength(0);
+  });
+
+  it.each(['emessa', 'incassata', 'annullata'])('non modifica o elimina un documento in stato %s', async stato => {
+    db.perId.stato = stato;
+    expect((await chiama('/invoices/f-bozza', {}, 'PUT')).statusCode).toBe(409);
+    expect((await chiama('/invoices/f-bozza', {}, 'DELETE')).statusCode).toBe(409);
+    expect(db.updateRicevuti).toHaveLength(0);
+  });
+
   it('alla nota di credito: anche la serie NC riparte da 001 nel nuovo anno', async () => {
     vi.setSystemTime(new Date(2027, 5, 15, 10, 0, 0));
     // La NC si emette su una fattura viva, non su una bozza.
     db.perId = bozza('FT');
     db.perId.stato = 'emessa';
-    db.perId.righe = [];
+    db.perId.righe = [{ id: 'riga-1', quantita: 1, importo: 100000, totaleRigaCentesimi: 122000 }];
+    Object.assign(db.perId, {
+      totaleImponibileCentesimi: 100000,
+      totaleIvaCentesimi: 22000,
+      totaleCassaCentesimi: 0,
+      totaleBolloCentesimi: 0,
+      totaleRitenutaCentesimi: 0,
+      totaleDocumentoCentesimi: 122000,
+      nettoAPagareCentesimi: 122000,
+    });
     db.emesse = [emessa('NC', 9, new Date(2026, 5, 20))];
 
-    const res = await chiama('/invoices/f-bozza/nota-credito', { motivo: 'errore_esposizione' });
+    const res = await chiama('/invoices/f-bozza/nota-credito', { modalita: 'totale', motivo: 'annullo_totale' });
 
     expect(res.statusCode).toBe(200);
     expect(res.json().notaCredito.numero).toBe('NC-2027/001');
     expect(res.json().notaCredito.numeroProgressivoSerie).toBe(1);
+  });
+
+  it.each([
+    { motivo: 'errore_esposizione' },
+    { motivo: 'annullo_totale' },
+    { modalita: 'parziale', motivo: 'errore_esposizione' },
+    { modalita: 'parziale', motivo: 'errore_esposizione', righe: [] },
+    { modalita: 'parziale', motivo: 'errore_esposizione', righe: [{ rigaId: 'riga-1', quantita: -1 }] },
+    { modalita: 'totale', motivo: 'annullo_totale', righe: [{ rigaId: 'riga-1' }] },
+  ])('non emette una nota di credito con selezione o modalità non valida (%j)', async (payload) => {
+    db.perId.stato = 'emessa';
+    const res = await chiama('/invoices/f-bozza/nota-credito', payload);
+
+    expect(res.statusCode).toBe(400);
+    expect(db.createRicevuti).toHaveLength(0);
+  });
+
+  it('non emette una nota di credito su una nota di credito già emessa', async () => {
+    db.perId = { ...bozza('NC'), stato: 'emessa' };
+    const res = await chiama('/invoices/f-bozza/nota-credito', { modalita: 'totale', motivo: 'annullo_totale' });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.json().errore).toMatch(/altra nota di credito/);
+    expect(db.createRicevuti).toHaveLength(0);
+  });
+
+  it('salva una bozza di nota senza numerarla né aggiornare la fattura di origine', async () => {
+    Object.assign(db.perId, {
+      stato: 'emessa', righe: [{ id: 'riga-1', quantita: 1, importo: 10000, totaleRigaCentesimi: 12200 }],
+      totaleImponibileCentesimi: 10000, totaleIvaCentesimi: 2200, totaleCassaCentesimi: 0,
+      totaleBolloCentesimi: 0, totaleRitenutaCentesimi: 0, totaleDocumentoCentesimi: 12200, nettoAPagareCentesimi: 12200,
+    });
+    const res = await chiama('/invoices/f-bozza/nota-credito', { modalita: 'totale', motivo: 'annullo_totale', bozza: true });
+    expect(res.statusCode).toBe(201);
+    expect(res.json().notaCredito).toMatchObject({ stato: 'bozza', numero: null, numeroProgressivoSerie: 0, fatturaOrigineId: 'f-bozza' });
+    expect(db.updateRicevuti).toHaveLength(0);
   });
 
   it('al canone da contratto: la fattura generata riparte da 001 nel nuovo anno', async () => {

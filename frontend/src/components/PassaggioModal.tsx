@@ -536,7 +536,7 @@ export function PassaggioModal({ project, mid, vidx, onClose, onSaveVoce, proget
       const docsMv = dbDocs.filter(d => effMicrovoceId ? (d.microvoceProgettoId === effMicrovoceId) : false);
       const mapped: DocumentoEntry[] = docsMv.map(d => ({
         id: d.id,
-        nome: d.fileUrl ? (d.fileUrl.split('/').pop()?.replace(/^\d+_/, '') || `Documento v${d.versione}`) : `Documento v${d.versione}`,
+        nome: d.fileUrl ? nomeFileLeggibile(null, d.fileUrl) : `Documento v${d.versione}`,
         dimensione: 'Fascicolo DB',
         richiedeFirma: d.tipo !== 'firmato' && d.tipo !== 'verbale_firma' && !d.firmato,
         firmato: d.firmato || d.statoDoc === 'firmato',

@@ -102,7 +102,7 @@ export function nomeFileLeggibile(nomeOrUrl?: string | null, fileUrl?: string | 
   let base = grezzo.split('?')[0].split('/').pop() || '';
   try { base = decodeURIComponent(base); } catch { /* lascia base com'è */ }
   base = base.replace(/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}_/, ''); // tenant UUID
-  base = base.replace(/^\d{6,}_/, ''); // timestamp dell'upload
+  base = base.replace(/^\d{13}_/, ''); // timestamp dell'upload
   base = base.replace(/^([0-9a-f]{8})[0-9a-f-]{20,}(\.[a-z0-9]+)?$/i, 'Documento $1$2'); // UUID nudo
   return base.trim() || 'Documento';
 }

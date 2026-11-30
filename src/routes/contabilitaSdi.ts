@@ -29,6 +29,7 @@ export async function registraRotteContabilitaSdi(server: FastifyInstance, app: 
       });
 
       if (!fattura) return reply.code(404).send({ errore: 'Fattura non trovata' });
+      if (fattura.stato === 'bozza') return reply.code(409).send({ errore: 'Emetti il documento prima di scaricare l’XML SdI.' });
 
       const studio = await prisma.tenant.findUnique({ where: { id: tenantId } });
       const cliente = fattura.cliente || fattura.progetto?.cliente;
@@ -74,18 +75,16 @@ export async function registraRotteContabilitaSdi(server: FastifyInstance, app: 
   // SdI consente di ritrasmettere il documento corretto entro 5 giorni dallo scarto. Qui non
   // c'è un provider collegato: si «riapre» la fattura scartata riportando statoSdi a `n_a`, così
   // non è più un vicolo cieco — l'operatore riscarica l'XML e lo ritrasmette dal portale AdE.
-  // Per uno scarto di CONTENUTO va invece emessa una NC e riemessa la fattura corretta (l'atto
-  // emesso è immutabile): quella strada usa la rotta nota-credito + una nuova fattura.
   server.post<{ Params: { id: string } }>('/invoices/:id/ripresenta-sdi', async (req, reply) => {
     const tenantId = req.tenantId;
     const { id } = req.params;
     try {
       const fattura = await prisma.fattura.findFirst({
         where: { id, tenantId },
-        select: { id: true, numero: true, statoSdi: true },
+        select: { id: true, numero: true, stato: true, statoSdi: true },
       });
       if (!fattura) return reply.code(404).send({ errore: 'Fattura non trovata' });
-      if (fattura.statoSdi !== 'scartata') {
+      if (fattura.stato === 'bozza' || fattura.statoSdi !== 'scartata') {
         return reply.code(409).send({ errore: 'La ripresentazione a SdI vale solo per una fattura scartata.' });
       }
       await prisma.fattura.update({ where: { id }, data: { statoSdi: 'n_a', esitoSdiDettagli: null } });

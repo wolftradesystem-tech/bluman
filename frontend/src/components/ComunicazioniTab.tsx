@@ -220,7 +220,9 @@ export function ComunicazioniTab({ progettoId, nomeCliente, emailCliente, client
     // La riga compare subito, prima che il server risponda: la si è appena scritta, e aspettare il
     // giro di rete per vederla farebbe sembrare l'invio non partito.
     onInviato: (m) => setMessaggi(prev => [...prev, m]),
-    onAllegati: (idLocale, allegati) => setMessaggi(prev => prev.map(x => (x.id === idLocale ? { ...x, allegati } : x))),
+    onRegistrato: (idLocale, dati) => setMessaggi(prev => prev.map(messaggio =>
+      messaggio.id === idLocale ? { ...messaggio, ...dati } : messaggio,
+    )),
     // E l'esito del dispatch si scrive sulla riga che si sta guardando: senza, l'operatore vedrebbe
     // «in attesa» finché non ricarica il fascicolo, anche quando l'invio è già fallito.
     onEsito: (idLocale, esito) => setMessaggi(prev =>
@@ -439,11 +441,6 @@ export function ComunicazioniTab({ progettoId, nomeCliente, emailCliente, client
       setSincronizzandoAllegati(false);
     }
   };
-
-  // L'invio non è più scritto qui: sta in `useInvioComunicazione`, montato sopra. Qui restano i
-  // due pezzi che appartengono a **questa** scheda — la riga ottimistica e l'esito sulla riga che
-  // si sta guardando — passati all'hook come `onInviato` e `onEsito`.
-
 
   // Il segno di recapito non si disegna qui: sta in `SpunteStato`, condiviso con il portale.
   // Prima le due chat ne avevano una copia ciascuna, con la stessa bugia nel ramo finale.

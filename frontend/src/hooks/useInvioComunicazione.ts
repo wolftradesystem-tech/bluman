@@ -107,15 +107,9 @@ export interface ParametriInvio {
    * aspettare questo: rileggere su `onInviato` chiederebbe l'elenco prima che la riga ci sia, e la
    * card appena scritta non comparirebbe.
    */
-  onRegistrato?: (idLocale: string) => void;
+  onRegistrato?: (idLocale: string, dati: { cifrato: boolean; allegati?: AllegatoInviato[] }) => void;
   /** Com'è andata la consegna, per la riga con quell'id locale. */
   onEsito?: (idLocale: string, esito: EsitoInvio) => void;
-  /**
-   * Gli allegati come li ha registrati il server, per la riga con quell'id locale. Serve al portale:
-   * lì il file viaggia dentro il messaggio e l'indirizzo da cui riscaricarlo esiste solo dopo la
-   * scrittura.
-   */
-  onAllegati?: (idLocale: string, allegati: AllegatoInviato[]) => void;
 }
 
 export interface InvioComunicazione {
@@ -156,7 +150,7 @@ function mittenteCorrente(): string {
 export function useInvioComunicazione(parametri: ParametriInvio): InvioComunicazione {
   const {
     progettoId, nomeCliente, emailCliente, contatto, microvoceProgettoId, canalePredefinito,
-    onFeedback, onInviato, onRegistrato, onEsito, onAllegati,
+    onFeedback, onInviato, onRegistrato, onEsito,
   } = parametri;
 
   const [canale, setCanale] = useState<CanaleInvio>(canalePredefinito ?? 'whatsapp');
@@ -246,7 +240,7 @@ export function useInvioComunicazione(parametri: ParametriInvio): InvioComunicaz
       direzione: 'uscita',
       testo: testoDaInviare,
       dataOra: new Date().toLocaleString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
-      // L'allegato protetto compare col suo nome; l'indirizzo per riscaricarlo arriva con `onAllegati`.
+      // L'allegato protetto compare col suo nome; l'indirizzo per riscaricarlo arriva con `onRegistrato`.
       allegati: allegatiCaricati || (allegatoProtetto ? [{ nome: allegatoProtetto.nome, url: '', dimensione: allegatoProtetto.sizeStr, mime: allegatoProtetto.mime, protetto: true }] : []),
       // Il portale è l'unico canale che non ha un passo di consegna dopo la scrittura: il messaggio
       // è «arrivato» nell'istante in cui compare nel portale del cliente. Per tutti gli altri la
@@ -274,14 +268,15 @@ export function useInvioComunicazione(parametri: ParametriInvio): InvioComunicaz
         ...(allegatoProtetto ? { allegatiProtetti: [{ nome: allegatoProtetto.nome, contentBase64: allegatoProtetto.base64 }] } : {}),
         ...(microvoceProgettoId ? { microvoceProgettoId } : {}),
       });
-      if (allegatoProtetto) onAllegati?.(nuovoMsg.id, allegatiDelMessaggio(riga ?? {}) as AllegatoInviato[]);
-
       // L'id della riga appena creata accompagna ogni dispatch: è ciò che permette al backend di
       // annotare sul fascicolo com'è andata, invece di lasciarlo per sempre in attesa.
       const comunicazioneId: string | undefined = riga?.id ? String(riga.id) : undefined;
 
       // Da qui la riga si può rileggere: chi tiene un elenco che arriva dal server lo ricarica ora.
-      onRegistrato?.(nuovoMsg.id);
+      onRegistrato?.(nuovoMsg.id, {
+        cifrato: riga?.cifrato === true,
+        ...(allegatoProtetto ? { allegati: allegatiDelMessaggio(riga ?? {}) as AllegatoInviato[] } : {}),
+      });
 
       if (canale === 'email') {
         // Qui il ripiego era la casella dello studio: senza email in anagrafica il messaggio

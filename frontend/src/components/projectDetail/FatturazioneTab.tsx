@@ -1,14 +1,14 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { fmt, getFormattedLogoUrl } from '../../utils';
+import { fmt } from '../../utils';
 import { emettiFatturaApi } from '../../api/client';
-import { downloadFatturaPdfServerApi } from '../../api/fatturazione';
 import { risolviAliquotaIva, calcolaTotaliFatturaRighe } from '../../utils/fatturazione';
-import { getTenantStorageKey, getStudioInfoForTenant, getCurrentTenantId, BLUECODE_TENANT_ID, ragioneSocialeDocumento } from '../../utils/tenant';
 import type { Progetto } from '../../types';
 import styles from '../../pages/ProjectDetail.module.css';
 import { useToast } from '../ui/ToastProvider';
 import { useDatiClienteMancanti } from '../contabilita/DatiClienteMancanti';
+import { SchedaFatturaModal, type BozzaProformaIniziale } from '../contabilita/SchedaFatturaModal';
+import { notaScontoProgetto } from '../../../../src/domain/importiFatturabili';
 import { leggiImportiProposti, spiegaCriterio, type CriterioImporto } from '../../utils/importiProposti';
 import { Modal } from '../ui/Modal';
 
@@ -37,7 +37,7 @@ export function FatturazioneTab({ project, rawDbProject, onRefresh }: { project:
   const toast = useToast();
   const datiCliente = useDatiClienteMancanti();
   const navigate = useNavigate();
-  const totFatturato = project.fatture.reduce((a, f) => a + f.importo, 0);
+  const totFatturato = project.fatture.filter(fattura => fattura.stato !== 'bozza').reduce((totale, fattura) => totale + fattura.importo, 0);
   const residuo = project.val - totFatturato;
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -45,7 +45,7 @@ export function FatturazioneTab({ project, rawDbProject, onRefresh }: { project:
   const [tipoFiscale, setTipoFiscale] = useState<'privato_italia' | 'business_italia' | 'estero'>('business_italia');
   const [submitting, setSubmitting] = useState(false);
 
-  const [previewFattura, setPreviewFattura] = useState<any | null>(null);
+  const [previewFatturaId, setPreviewFatturaId] = useState<string | null>(null);
 
   const [vociFatturabili, setVociFatturabili] = useState<VoceFatturabile[]>([]);
   // Gli importi proposti arrivano dal server (listino, proporzione, sconto): qui non si fanno conti.
@@ -58,7 +58,7 @@ export function FatturazioneTab({ project, rawDbProject, onRefresh }: { project:
     const list: VoceFatturabile[] = [];
 
     // Mappa per tracciare tutte le microvoci e moduli già presenti in fatture emesse (escluse annullate)
-    const fattureValide: any[] = (rawDbProject?.fatture || []).filter((f: any) => f.stato !== 'annullata');
+    const fattureValide: any[] = (rawDbProject?.fatture || []).filter((fattura: any) => fattura.tipoDocumento !== 'nota_credito' && fattura.stato !== 'bozza' && fattura.stato !== 'annullata');
     const righeFatturateMap = new Map<string, { numero: string; data?: string; importo?: number }>();
 
     fattureValide.forEach((f: any) => {
@@ -143,7 +143,7 @@ export function FatturazioneTab({ project, rawDbProject, onRefresh }: { project:
 
   const vociSelezionate = vociFatturabili.filter(v => v.selezionato);
   const selezionateSenzaImporto = vociSelezionate.filter(v => v.importo === null);
-  // Gli imponibili riga per riga: servono al calcolo dell'IVA **per riga**, come fa il backend.
+  // Le voci condividono l'aliquota del cliente: l'IVA si arrotonda sul loro imponibile complessivo.
   const imponibiliVoci = vociSelezionate.map(v => v.importo ?? 0);
   const totaleImponibile = imponibiliVoci.reduce((acc, e) => acc + e, 0);
   // L'aliquota e i totali dell'anteprima vengono dalla regola pura in `utils/fatturazione`, la
@@ -227,33 +227,48 @@ export function FatturazioneTab({ project, rawDbProject, onRefresh }: { project:
     }
   };
 
-  const handleApriInDocumentStudio = () => {
-    const effId = rawDbProject?.id || String(project.id);
-    // F2 — niente riga fabbricata «Incarico Professionale» (con 3500 € di ripiego): si riportano le
-    // voci vere, e se il progetto non ne ha si dice invece di inventarne una.
-    const tutteLeVoci = vociFatturabili.length > 0 ? vociFatturabili : costruisciVoci();
-    const targetRows = vociSelezionate.length > 0 ? vociSelezionate : tutteLeVoci;
-    if (targetRows.length === 0) {
+  const preparaBozzaProforma = () => {
+    const voci = modalOpen ? vociSelezionate : costruisciVoci().filter(voce => !voce.giaFatturata);
+    if (!voci.length) {
       toast.attenzione('Il progetto non ha moduli o micro-voci da riportare nella proforma.');
       return;
     }
-    const targetTotal = vociSelezionate.length > 0 ? totaleImponibile : project.val;
-
-    sessionStorage.setItem('bluman_proforma_table_rows', JSON.stringify({
-      projId: effId,
-      rows: targetRows,
-      totalEur: targetTotal,
-    }));
+    const senzaImporti = voci.filter(voce => voce.importo == null);
+    if (senzaImporti.length) {
+      toast.attenzione(`Apri il compositore e indica l'importo per: ${senzaImporti.map(voce => voce.titolo).join(', ')}.`);
+      if (!modalOpen) handleOpenModal();
+      return;
+    }
+    const naturaEsenzione = aliquotaPct === 0 ? rawDbProject?.cliente?.naturaEsenzioneDefault ?? null : null;
+    const moduli: Array<{ id: string; prezzo?: number }> = rawDbProject?.moduli ?? [];
+    const moduliValidi = new Set(moduli.map(modulo => modulo.id));
+    const sommaModuli = moduli.reduce((totale, modulo) => totale + (modulo.prezzo ?? 0), 0);
+    const preparaProforma: BozzaProformaIniziale = {
+      clienteId: rawDbProject?.clienteId ?? rawDbProject?.cliente?.id ?? '',
+      progettoId: rawDbProject?.id || String(project.id),
+      tipoClienteFiscale: tipoFiscale,
+      canale,
+      note: notaScontoProgetto(sommaModuli, rawDbProject?.scontoCentesimi ?? 0) ?? '',
+      righe: voci.map(voce => {
+        const moduloId = voce.moduloId.replace(/^mod-/, '');
+        return {
+          tipo: 'modulo_completo', moduloProgettoId: moduliValidi.has(moduloId) ? moduloId : null,
+          descrizione: `[${voce.moduloNome}] ${voce.titolo}`, quantita: 1, unitaMisura: 'forfait',
+          prezzoUnitarioCent: Math.round(Math.abs(voce.importo!) * 100), aliquotaIva: aliquotaPct,
+          naturaEsenzione, applicaCassa: false, applicaRitenuta: false, applicaBollo: false,
+        };
+      }),
+    };
 
     setModalOpen(false);
-    navigate(`/documents?projId=${effId}&tmplId=tmpl-avviso-parcella`);
+    navigate('/invoices', { state: { preparaProforma } });
   };
 
   // Raggruppa voci per modulo per la visualizzazione ad albero
   const modNomiUnici = Array.from(new Set(vociFatturabili.map(v => v.moduloNome)));
 
   // Calcolo avanzato microvoci completate e non ancora fatturate per il box riassuntivo
-  const fattureEmesseGlobali: any[] = (rawDbProject?.fatture || []).filter((f: any) => f.stato !== 'annullata');
+  const fattureEmesseGlobali: any[] = (rawDbProject?.fatture || []).filter((fattura: any) => fattura.tipoDocumento !== 'nota_credito' && fattura.stato !== 'bozza' && fattura.stato !== 'annullata');
   const fatturateDescSet = new Set<string>();
   fattureEmesseGlobali.forEach((f: any) => {
     (f.righe || []).forEach((r: any) => {
@@ -366,6 +381,7 @@ export function FatturazioneTab({ project, rawDbProject, onRefresh }: { project:
           </div>
         ) : (
           project.fatture.map((f, i) => {
+            const idFattura = typeof f.id === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(f.id) ? f.id : null;
             const statoColor = f.stato === 'incassata' ? 'var(--green)' : f.stato === 'emessa' ? 'var(--indigo-l)' : 'var(--muted)';
             return (
               <div key={i} className={styles.fatturaRow}>
@@ -374,16 +390,14 @@ export function FatturazioneTab({ project, rawDbProject, onRefresh }: { project:
                   {/* N4 — numero e stato vengono dalla fattura vera: prima il numero era costruito
                       dall'indice in elenco («FT-2026-00{i+1}») e lo stato era un testo fisso. */}
                   <div style={{ fontSize: 10, color: 'var(--muted)', marginTop: 2 }}>
-                    Fattura N. <strong>{f.numero || 'numero non disponibile'}</strong>
+                    Fattura N. {idFattura ? (
+                      <button type="button" title="Apri dettaglio fattura" onClick={() => setPreviewFatturaId(idFattura)} style={{ color: 'var(--primary)', textDecoration: 'underline', padding: 0, border: 0, background: 'transparent', cursor: 'pointer', font: 'inherit' }}>
+                        {f.numero || 'Apri dettaglio'}
+                      </button>
+                    ) : <strong>{f.numero || 'numero non disponibile'}</strong>}
                   </div>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                  <button
-                    onClick={() => setPreviewFattura(f)}
-                    className="btn btn-secondary btn-sm"
-                  >
-                    🖨 Anteprima PDF / Stampa
-                  </button>
                   <div style={{ textAlign: 'right' }}>
                     <div style={{ fontSize: 14, fontWeight: 700 }}>{fmt(f.importo)}</div>
                     <div style={{ fontSize: 10, color: statoColor, fontWeight: 600, marginTop: 2, textTransform: 'uppercase' }}>{f.stato}</div>
@@ -400,130 +414,18 @@ export function FatturazioneTab({ project, rawDbProject, onRefresh }: { project:
           ✨ Componi Fattura da Microvoci & Moduli
         </button>
         <button
-          onClick={handleApriInDocumentStudio}
+          onClick={preparaBozzaProforma}
           className="btn btn-secondary"
-          title="Apri in Document Studio per redigere avviso proforma o rendiconto personalizzato"
+          title="Prepara una bozza con le voci del progetto per scaricare la proforma"
         >
-          📝 Redigi Proforma in Document Studio
+          📝 Prepara bozza per proforma
         </button>
       </div>
 
-      {/* Modal Anteprima Stampa / PDF Fattura */}
-      {previewFattura && (
-        <Modal onClose={() => setPreviewFattura(null)} ariaLabel="Anteprima fattura" zIndex={110} overlayBackground="rgba(0,0,0,.8)">
-          <div data-theme="light" style={{ background: '#fff', color: 'var(--text)', borderRadius: 16, padding: 32, width: '100%', maxWidth: 640, maxHeight: '90vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 20, boxShadow: '0 24px 60px rgba(0,0,0,.6)' }}>
-            {/* Header Documento Stampa */}
-            <div style={{ borderBottom: '2px solid var(--surface-2)', paddingBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-              {(() => {
-                const studio = getStudioInfoForTenant();
-                const isBC = getCurrentTenantId() === BLUECODE_TENANT_ID;
-                const rawLogo = localStorage.getItem(getTenantStorageKey('bluman_logo_url')) || (isBC ? '/logo.png' : '');
-                const logo = rawLogo ? getFormattedLogoUrl(rawLogo) : '';
-                return (
-                  <div>
-                    {logo ? (
-                      <img
-                        src={logo}
-                        alt="Logo Studio"
-                        style={{ maxHeight: 60, maxWidth: 220, objectFit: 'contain', marginBottom: 8, display: 'block' }}
-                        onError={(e) => {
-                          (e.target as HTMLImageElement).style.display = 'none';
-                        }}
-                      />
-                    ) : (
-                      <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--indigo-d)', marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
-                        🏛 {ragioneSocialeDocumento(studio.ragioneSociale, true)}
-                      </div>
-                    )}
-                    <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--indigo-d)' }}>
-                      {ragioneSocialeDocumento(studio.ragioneSociale)}
-                    </div>
-                    <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 2 }}>
-                      {studio.sedeLegale}{studio.sedeLegale ? <br /> : null}
-                      {studio.piva ? `P.IVA/VAT: ${studio.piva}` : ''}{studio.iban ? ` · IBAN: ${studio.iban}` : ''}
-                    </div>
-                  </div>
-                );
-              })()}
-              <div style={{ textAlign: 'right' }}>
-                <div style={{ fontSize: 16, fontWeight: 800, color: 'var(--indigo-d)' }}>Anteprima fattura — riepilogo</div>
-                <div style={{ fontSize: 13, fontWeight: 700, marginTop: 2 }}>{previewFattura.numero || 'Numero non disponibile'}</div>
-                <div style={{ fontSize: 10, color: 'var(--muted)', marginTop: 2 }}>Il PDF ufficiale (pulsante in basso) riporta ogni voce con i dati fiscali reali.</div>
-              </div>
-            </div>
-
-            {/* Destinatario — solo dati reali. I dati fiscali completi (P.IVA/CF, codice SDI, esito
-                del tracciato) stanno sul documento vero: qui non si cablano valori finti, che prima
-                mostravano una P.IVA e un "XML Accettato" inventati su ogni fattura. */}
-            <div style={{ background: 'var(--surface-1)', border: '1px solid var(--border)', borderRadius: 10, padding: 14, fontSize: 12 }}>
-              <div style={{ fontSize: 10, color: 'var(--muted)', textTransform: 'uppercase', fontWeight: 700 }}>Cliente Destinatario:</div>
-              <div style={{ fontSize: 13, fontWeight: 700, marginTop: 2 }}>{project.cl}</div>
-            </div>
-
-            {/* Tabella Voci Fattura */}
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
-              <thead>
-                <tr style={{ background: 'var(--surface-1)', borderBottom: '1px solid var(--pill-slate-fg)', textAlign: 'left' }}>
-                  <th style={{ padding: '8px 10px' }}>Descrizione Prestazione</th>
-                  <th style={{ padding: '8px 10px', textAlign: 'right' }}>Imponibile</th>
-                  <th style={{ padding: '8px 10px', textAlign: 'right' }}>IVA %</th>
-                  <th style={{ padding: '8px 10px', textAlign: 'right' }}>Totale €</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr style={{ borderBottom: '1px solid var(--border)' }}>
-                  <td style={{ padding: '10px' }}>
-                    <strong>{previewFattura.desc}</strong>
-                    <div style={{ fontSize: 10, color: 'var(--muted)' }}>Riferimento Progetto: {project.n}</div>
-                  </td>
-                  <td style={{ padding: '10px', textAlign: 'right' }}>{fmt(previewFattura.imponibile ?? previewFattura.importo)}</td>
-                  <td style={{ padding: '10px', textAlign: 'right' }}>{previewFattura.aliquotaIva ?? 0}%</td>
-                  <td style={{ padding: '10px', textAlign: 'right', fontWeight: 700 }}>{fmt(previewFattura.importo)}</td>
-                </tr>
-              </tbody>
-            </table>
-
-            {/* Totali & Note */}
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', borderTop: '2px solid var(--surface-2)', paddingTop: 14 }}>
-              <div style={{ fontSize: 10, color: 'var(--muted)', maxWidth: 300 }}>
-                Fattura emessa ai sensi delle vigenti disposizioni fiscali UE. Pagamento a mezzo bonifico bancario su IBAN indicato in anagrafica.
-              </div>
-              <div style={{ textAlign: 'right' }}>
-                <div style={{ fontSize: 11, color: 'var(--muted)' }}>Totale Documento:</div>
-                <div style={{ fontSize: 22, fontWeight: 800, color: 'var(--indigo-d)' }}>{fmt(previewFattura.importo)}</div>
-              </div>
-            </div>
-
-            {/* Footer Azioni Stampa */}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 10, borderTop: '1px solid var(--border)', paddingTop: 14 }}>
-              <button onClick={() => setPreviewFattura(null)} className="btn btn-secondary">
-                Chiudi
-              </button>
-              <button
-                onClick={async () => {
-                  // Il PDF ufficiale lo genera il **server** (`/invoices/:id/pdf`), che legge le
-                  // righe salvate — una per micro-voce selezionata — con imponibile, IVA e totali
-                  // giusti. Prima qui si costruiva a mano un HTML con **una riga sola**
-                  // (`previewFattura.desc`, la descrizione della prima riga) e dati cablati: il PDF
-                  // non conteneva le micro-voci scelte. Ora si scarica il documento vero.
-                  const idFattura = previewFattura.id != null ? String(previewFattura.id) : '';
-                  // Deve essere un uuid di database: un id locale/seed (numerico) darebbe un 404 sul
-                  // server e un alert generico, invece del messaggio chiaro «emettila prima».
-                  const eUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idFattura);
-                  if (!eUuid) {
-                    toast.attenzione('Questa fattura non è ancora salvata a database: emettila prima di scaricarne il PDF.');
-                    return;
-                  }
-                  await downloadFatturaPdfServerApi(idFattura, previewFattura.numero || undefined);
-                }}
-                className="btn btn-primary"
-              >
-                📥 Esporta Documento PDF Ufficiale (A4)
-              </button>
-            </div>
-          </div>
-        </Modal>
-      )}
+      {previewFatturaId && <SchedaFatturaModal key={previewFatturaId} onClose={() => setPreviewFatturaId(null)} modalita={{
+        tipo: 'dettaglio', id: previewFatturaId, apriCollegato: setPreviewFatturaId,
+        aggiornaRegistro: onRefresh, intercettaErrore: datiCliente.intercetta,
+      }} />}
 
       {/* Modal Avanzato di Composizione Fattura & Proforma da Microvoci */}
       {modalOpen && (
@@ -793,11 +695,11 @@ export function FatturazioneTab({ project, rawDbProject, onRefresh }: { project:
               <div style={{ display: 'flex', gap: 8 }}>
                 <button
                   type="button"
-                  onClick={handleApriInDocumentStudio}
+                  onClick={preparaBozzaProforma}
                   className="btn btn-secondary"
-                  title="Inietta le microvoci selezionate nel template Avviso di Parcella di Document Studio"
+                  title="Porta le voci selezionate nella bozza della fattura e della proforma"
                 >
-                  📝 Componi Proforma in Studio
+                  📝 Prepara bozza per proforma
                 </button>
 
                 <button

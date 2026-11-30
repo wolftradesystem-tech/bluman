@@ -1,6 +1,6 @@
 // Servizio Server-Side di Generazione PDF nativi conformi A4 per Fatture e Documenti
 import PDFDocument from 'pdfkit';
-import { rigaPagamento, rigaSdiSedeCliente } from './pdfFatturaTesti.js';
+import { formattaEuro, rigaPagamento, rigaSdiSedeCliente } from './pdfFatturaTesti.js';
 
 export interface FatturaPdfRigaData {
   descrizione: string;
@@ -8,6 +8,8 @@ export interface FatturaPdfRigaData {
   unitaMisura?: string;
   prezzoUnitarioCent?: number;
   aliquotaIva?: number;
+  naturaEsenzione?: string | null;
+  scontoPercentuale?: number;
   importo: number; // centesimi
 }
 
@@ -15,6 +17,7 @@ export interface FatturaPdfData {
   numero: string;
   data: string;
   tipoDocumento: string;
+  fatturaOrigine?: { numero: string; data?: string };
   clienteNome: string;
   clientePiva?: string;
   clienteCodiceFiscale?: string;
@@ -28,15 +31,18 @@ export interface FatturaPdfData {
   righe: FatturaPdfRigaData[];
   totaleImponibileEuro?: number;
   totaleCassaEuro?: number;
-  tipoCassa?: string;
   totaleIvaEuro?: number;
+  esigibilitaIva?: string;
   totaleRitenutaEuro?: number;
   totaleBolloEuro?: number;
   totaleEuro: number;
   nettoAPagareEuro?: number;
   condizionePagamento?: string;
+  metodoPagamento?: string;
   scadenze?: Array<{ numeroRata: number; importoEuro: number; dataScadenza: string }>;
+  scadenzeIndicative?: boolean;
   note?: string;
+  notePiePagina?: string;
 }
 
 const MARGINE = 40;
@@ -53,36 +59,38 @@ function pdfDocToBuffer(doc: PDFKit.PDFDocument): Promise<Buffer> {
 }
 
 export async function generateInvoicePdfBuffer(data: FatturaPdfData): Promise<Buffer> {
+  const isNote = data.tipoDocumento === 'nota_credito';
+  const proforma = data.tipoDocumento === 'proforma';
+  const titoloDoc = proforma ? 'Avviso di parcella - Proforma' : isNote ? 'Nota di credito' : 'Fattura';
   const doc = new PDFDocument({
     size: 'A4',
     margin: MARGINE,
     compress: false,
+    bufferPages: true,
     info: {
-      Title: `Fattura ${data.numero}`,
+      Title: proforma ? titoloDoc : `${titoloDoc} ${data.numero}`,
       Author: data.tenantNome,
-      Subject: data.tipoDocumento === 'nota_credito' ? 'Nota di Credito' : 'Fattura Elettronica',
+      Subject: titoloDoc,
     },
   });
 
-  const isNote = data.tipoDocumento === 'nota_credito';
-  const titoloDoc = isNote ? 'NOTA DI CREDITO' : 'FATTURA ELETTRONICA';
   const larghezzaUtile = doc.page.width - MARGINE * 2;
 
   // 1. Intestazione Studio
   doc.font(`${FONT}-Bold`).fontSize(16).fillColor('#1e3a8a').text(data.tenantNome.toUpperCase(), MARGINE, MARGINE, { width: larghezzaUtile });
   doc.font(FONT).fontSize(8.5).fillColor('#475569');
-  let yStudio = MARGINE + 22;
+  let yStudio = doc.y + 4;
   if (data.tenantSede) {
-    doc.text(`Sede: ${data.tenantSede}`, MARGINE, yStudio);
-    yStudio += 12;
+    doc.text(`Sede: ${data.tenantSede}`, MARGINE, yStudio, { width: larghezzaUtile });
+    yStudio = doc.y + 2;
   }
   const codiciStudio = [
     data.tenantPiva ? `P.IVA: ${data.tenantPiva}` : null,
     data.tenantCodiceFiscale ? `C.F.: ${data.tenantCodiceFiscale}` : null,
   ].filter(Boolean).join(' | ');
   if (codiciStudio) {
-    doc.text(codiciStudio, MARGINE, yStudio);
-    yStudio += 12;
+    doc.text(codiciStudio, MARGINE, yStudio, { width: larghezzaUtile });
+    yStudio = doc.y + 2;
   }
 
   // Filetto separatore
@@ -95,59 +103,87 @@ export async function generateInvoicePdfBuffer(data: FatturaPdfData): Promise<Bu
   const col1X = MARGINE;
   const col2X = MARGINE + colWidth + 16;
   const yBoxes = yStudio;
-
-  // Colonna Sinistra: Dati Documento
-  doc.rect(col1X, yBoxes, colWidth, 76).fillAndStroke('#f8fafc', '#e2e8f0');
-  doc.font(`${FONT}-Bold`).fontSize(10).fillColor('#0f172a').text(titoloDoc, col1X + 8, yBoxes + 8);
-  doc.font(FONT).fontSize(8.5).fillColor('#334155');
-  doc.text(`Numero: ${data.numero}`, col1X + 8, yBoxes + 24);
-  doc.text(`Data: ${data.data}`, col1X + 8, yBoxes + 38);
-  const testoPagamento = rigaPagamento(data.condizionePagamento);
-  if (testoPagamento) doc.text(testoPagamento, col1X + 8, yBoxes + 52);
-
-  // Colonna Destra: Cessionario / Committente
-  doc.rect(col2X, yBoxes, colWidth, 76).fillAndStroke('#f8fafc', '#e2e8f0');
-  doc.font(`${FONT}-Bold`).fontSize(10).fillColor('#0f172a').text('COMMITTENTE / CESSIONARIO', col2X + 8, yBoxes + 8);
-  doc.font(`${FONT}-Bold`).fontSize(9).fillColor('#1e293b').text(data.clienteNome, col2X + 8, yBoxes + 24, { width: colWidth - 16, ellipsis: true });
-  doc.font(FONT).fontSize(8).fillColor('#475569');
+  const testoPagamento = isNote ? '' : rigaPagamento(data.condizionePagamento, data.metodoPagamento);
+  const testoSdiSede = rigaSdiSedeCliente(data);
   const codiciCliente = [
     data.clientePiva ? `P.IVA: ${data.clientePiva}` : null,
     data.clienteCodiceFiscale ? `C.F.: ${data.clienteCodiceFiscale}` : null,
   ].filter(Boolean).join(' | ');
-  doc.text(codiciCliente || 'Codice Fiscale / P.IVA non specificati', col2X + 8, yBoxes + 38, { width: colWidth - 16, ellipsis: true });
-  const testoSdiSede = rigaSdiSedeCliente(data);
-  if (testoSdiSede) doc.text(testoSdiSede, col2X + 8, yBoxes + 52, { width: colWidth - 16, ellipsis: true });
+  const documento = [titoloDoc.toUpperCase(), proforma ? 'Documento non fiscale' : `Numero: ${data.numero}`, `Data: ${data.data}`, testoPagamento];
+  const committente = ['COMMITTENTE / CESSIONARIO', data.clienteNome, codiciCliente, testoSdiSede];
+  const larghezzaBox = colWidth - 16;
+  const stileBox = (indice: number) => {
+    doc.font(indice === 0 ? `${FONT}-Bold` : FONT).fontSize(indice === 0 ? 10 : 8.5).fillColor('#334155');
+  };
+  const altezzaBox = (righe: string[]) => righe.reduce((totale, testo, indice) => {
+    stileBox(indice);
+    return testo ? totale + doc.heightOfString(testo, { width: larghezzaBox }) + 4 : totale;
+  }, 16);
+  const altezzaRiquadri = Math.max(altezzaBox(documento), altezzaBox(committente));
+  const scriviBox = (x: number, righe: string[]) => {
+    doc.rect(x, yBoxes, colWidth, altezzaRiquadri).fillAndStroke('#f8fafc', '#e2e8f0');
+    let y = yBoxes + 8;
+    righe.forEach((testo, indice) => {
+      if (!testo) return;
+      stileBox(indice);
+      doc.text(testo, x + 8, y, { width: larghezzaBox });
+      y = doc.y + 4;
+    });
+  };
 
-  let curY = yBoxes + 90;
+  scriviBox(col1X, documento);
+  scriviBox(col2X, committente);
+
+  let curY = yBoxes + altezzaRiquadri + 14;
+  const nuovaPaginaSeServe = (altezza: number) => {
+    if (curY + altezza <= doc.page.height - MARGINE) return false;
+    doc.addPage();
+    curY = MARGINE;
+    return true;
+  };
 
   // 3. Tabella Righe Prestazioni / Articoli
-  doc.rect(MARGINE, curY, larghezzaUtile, 18).fill('#1e3a8a');
-  doc.font(`${FONT}-Bold`).fontSize(8).fillColor('#ffffff');
-  doc.text('DESCRIZIONE PRESTAZIONE / ARTICOLO', MARGINE + 8, curY + 5, { width: larghezzaUtile * 0.5 });
-  doc.text('Q.TÀ', MARGINE + larghezzaUtile * 0.52, curY + 5, { width: larghezzaUtile * 0.1, align: 'center' });
-  doc.text('P.UNITARIO', MARGINE + larghezzaUtile * 0.63, curY + 5, { width: larghezzaUtile * 0.15, align: 'right' });
-  doc.text('IVA', MARGINE + larghezzaUtile * 0.79, curY + 5, { width: larghezzaUtile * 0.08, align: 'center' });
-  doc.text('IMPORTO', MARGINE + larghezzaUtile * 0.88, curY + 5, { width: larghezzaUtile * 0.11, align: 'right' });
+  const intestazioneTabella = () => {
+    doc.rect(MARGINE, curY, larghezzaUtile, 18).fill('#1e3a8a');
+    doc.font(`${FONT}-Bold`).fontSize(8).fillColor('#ffffff');
+    doc.text('DESCRIZIONE PRESTAZIONE / ARTICOLO', MARGINE + 8, curY + 5, { width: larghezzaUtile * 0.5 });
+    doc.text('Q.TÀ', MARGINE + larghezzaUtile * 0.52, curY + 5, { width: larghezzaUtile * 0.1, align: 'center' });
+    doc.text('P.UNITARIO', MARGINE + larghezzaUtile * 0.63, curY + 5, { width: larghezzaUtile * 0.15, align: 'right' });
+    doc.text('IVA', MARGINE + larghezzaUtile * 0.79, curY + 5, { width: larghezzaUtile * 0.08, align: 'center' });
+    doc.text('TOT. RIGA', MARGINE + larghezzaUtile * 0.86, curY + 5, { width: larghezzaUtile * 0.13, align: 'right' });
+    curY += 20;
+  };
+  intestazioneTabella();
 
-  curY += 20;
-
-  doc.font(FONT).fontSize(8.5).fillColor('#0f172a');
-  for (const [i, r] of data.righe.entries()) {
-    const isEven = i % 2 === 0;
-    const rigaH = 18;
+  for (const [indice, riga] of data.righe.entries()) {
+    const descrizione = [riga.descrizione,
+      riga.scontoPercentuale ? `Sconto: ${riga.scontoPercentuale.toLocaleString('it-IT')}%` : '',
+      riga.naturaEsenzione ? `Natura IVA: ${riga.naturaEsenzione}` : '',
+    ].filter(Boolean).join('\n');
+    const quantita = `${riga.quantita?.toLocaleString('it-IT', { maximumFractionDigits: 9 }) ?? ''} ${riga.unitaMisura || ''}`.trim();
+    const larghezzaDescrizione = larghezzaUtile * 0.49;
+    const larghezzaQuantita = larghezzaUtile * 0.1;
+    doc.font(FONT).fontSize(8.5);
+    const rigaH = Math.max(18, doc.heightOfString(descrizione, { width: larghezzaDescrizione }) + 8,
+      doc.heightOfString(quantita, { width: larghezzaQuantita }) + 8);
+    if (nuovaPaginaSeServe(rigaH)) intestazioneTabella();
+    const isEven = indice % 2 === 0;
     if (isEven) {
       doc.rect(MARGINE, curY - 2, larghezzaUtile, rigaH).fill('#f8fafc');
     }
-    doc.fillColor('#0f172a');
-    doc.text(r.descrizione, MARGINE + 8, curY + 2, { width: larghezzaUtile * 0.5, ellipsis: true });
-    doc.text(`${r.quantita || 1} ${r.unitaMisura || ''}`.trim(), MARGINE + larghezzaUtile * 0.52, curY + 2, { width: larghezzaUtile * 0.1, align: 'center' });
-    const pUnit = r.prezzoUnitarioCent !== undefined ? (r.prezzoUnitarioCent / 100).toFixed(2) : (r.importo / 100).toFixed(2);
-    doc.text(`€ ${pUnit}`, MARGINE + larghezzaUtile * 0.63, curY + 2, { width: larghezzaUtile * 0.15, align: 'right' });
-    doc.text(`${r.aliquotaIva !== undefined ? r.aliquotaIva : 22}%`, MARGINE + larghezzaUtile * 0.79, curY + 2, { width: larghezzaUtile * 0.08, align: 'center' });
-    doc.text(`€ ${(r.importo / 100).toFixed(2)}`, MARGINE + larghezzaUtile * 0.88, curY + 2, { width: larghezzaUtile * 0.11, align: 'right' });
+    doc.font(FONT).fontSize(8.5).fillColor('#0f172a');
+    doc.text(descrizione, MARGINE + 8, curY + 2, { width: larghezzaDescrizione });
+    doc.text(quantita, MARGINE + larghezzaUtile * 0.52, curY + 2, { width: larghezzaQuantita, align: 'center' });
+    if (riga.prezzoUnitarioCent !== undefined) doc.text(formattaEuro(riga.prezzoUnitarioCent / 100), MARGINE + larghezzaUtile * 0.63, curY + 2, { width: larghezzaUtile * 0.15, align: 'right' });
+    if (riga.aliquotaIva !== undefined) doc.text(`${riga.aliquotaIva.toLocaleString('it-IT')}%`, MARGINE + larghezzaUtile * 0.79, curY + 2, { width: larghezzaUtile * 0.08, align: 'center' });
+    doc.text(formattaEuro(riga.importo / 100), MARGINE + larghezzaUtile * 0.86, curY + 2, { width: larghezzaUtile * 0.13, align: 'right' });
     curY += rigaH;
   }
 
+  const ivaSplit = data.esigibilitaIva === 'split' && !isNote ? data.totaleIvaEuro ?? 0 : 0;
+  const extraRiepilogo = [data.totaleCassaEuro, data.totaleIvaEuro, data.totaleBolloEuro, data.totaleRitenutaEuro, ivaSplit].filter(valore => (valore ?? 0) > 0).length;
+  const altezzaRiepilogo = Math.max(110, 36 + (2 + extraRiepilogo) * 13);
+  nuovaPaginaSeServe(altezzaRiepilogo + 24);
   curY += 10;
   doc.moveTo(MARGINE, curY).lineTo(MARGINE + larghezzaUtile, curY).strokeColor('#cbd5e1').lineWidth(0.5).stroke();
   curY += 12;
@@ -157,43 +193,54 @@ export async function generateInvoicePdfBuffer(data: FatturaPdfData): Promise<Bu
   const bankColWidth = larghezzaUtile * 0.5;
   const ySummary = curY;
 
-  // Box Coordinate Bancarie a Sinistra
-  doc.rect(MARGINE, ySummary, bankColWidth, 110).fillAndStroke('#f1f5f9', '#cbd5e1');
-  doc.font(`${FONT}-Bold`).fontSize(9).fillColor('#1e293b').text('MODALITÀ DI PAGAMENTO & ACCREDITO', MARGINE + 8, ySummary + 8);
-  doc.font(FONT).fontSize(8).fillColor('#475569');
-  doc.text(`IBAN: ${data.tenantIban || 'Nessun IBAN configurato nelle impostazioni'}`, MARGINE + 8, ySummary + 24, { width: bankColWidth - 16 });
-  doc.text(`Causale: Saldo ${data.numero} - ${data.clienteNome}`, MARGINE + 8, ySummary + 40, { width: bankColWidth - 16, ellipsis: true });
-
-  if (data.scadenze && data.scadenze.length > 0) {
-    doc.font(`${FONT}-Bold`).fontSize(8).fillColor('#334155').text('Scadenze Rate:', MARGINE + 8, ySummary + 58);
-    doc.font(FONT).fontSize(7.5).fillColor('#475569');
-    let scY = ySummary + 70;
-    for (const sc of data.scadenze.slice(0, 3)) {
-      doc.text(`• Rata #${sc.numeroRata}: € ${sc.importoEuro.toFixed(2)} entro il ${sc.dataScadenza}`, MARGINE + 12, scY);
-      scY += 11;
+  if (isNote && data.fatturaOrigine) {
+    doc.rect(MARGINE, ySummary, bankColWidth, 58).fillAndStroke('#f1f5f9', '#cbd5e1');
+    doc.font(`${FONT}-Bold`).fontSize(9).fillColor('#1e293b').text('FATTURA DI RIFERIMENTO', MARGINE + 8, ySummary + 8);
+    doc.font(FONT).fontSize(8).fillColor('#475569');
+    doc.text(`Numero: ${data.fatturaOrigine.numero}`, MARGINE + 8, ySummary + 24, { width: bankColWidth - 16 });
+    if (data.fatturaOrigine.data) doc.text(`Data: ${data.fatturaOrigine.data}`, MARGINE + 8, ySummary + 38, { width: bankColWidth - 16 });
+  } else if (!isNote) {
+    const iban = !data.metodoPagamento || data.metodoPagamento === 'bonifico' ? data.tenantIban?.trim() : undefined;
+    const scadenze = data.scadenze ?? [];
+    if (iban || scadenze.length) {
+      doc.rect(MARGINE, ySummary, bankColWidth, 110).fillAndStroke('#f1f5f9', '#cbd5e1');
+      doc.font(`${FONT}-Bold`).fontSize(9).fillColor('#1e293b').text('DATI DI PAGAMENTO', MARGINE + 8, ySummary + 8);
+      if (iban) {
+        doc.font(FONT).fontSize(8).fillColor('#475569');
+        doc.text(`IBAN: ${iban}`, MARGINE + 8, ySummary + 24, { width: bankColWidth - 16 });
+        if (!proforma) doc.text(`Causale: Fattura ${data.numero}`, MARGINE + 8, ySummary + 38, { width: bankColWidth - 16 });
+      }
+      if (scadenze.length) {
+        const yScadenze = ySummary + (iban ? 56 : 24);
+        const titoloScadenze = data.scadenzeIndicative ? 'Scadenze indicative:' : scadenze.length > 3 ? 'Prime 3 scadenze:' : 'Scadenze:';
+        doc.font(`${FONT}-Bold`).fontSize(8).fillColor('#334155').text(titoloScadenze, MARGINE + 8, yScadenze);
+        doc.font(FONT).fontSize(7.5).fillColor('#475569');
+        for (const [indice, scadenza] of scadenze.slice(0, 3).entries()) {
+          doc.text(`Rata ${scadenza.numeroRata}: ${formattaEuro(scadenza.importoEuro)} entro il ${scadenza.dataScadenza}`, MARGINE + 12, yScadenze + 12 + indice * 11);
+        }
+      }
     }
   }
 
   // Box Totali Finanziari a Destra
   const sumX = MARGINE + larghezzaUtile - sumColWidth;
-  doc.rect(sumX, ySummary, sumColWidth, 110).fillAndStroke('#f8fafc', '#e2e8f0');
+  doc.rect(sumX, ySummary, sumColWidth, altezzaRiepilogo).fillAndStroke('#f8fafc', '#e2e8f0');
   let sumY = ySummary + 8;
 
-  const rigaTotale = (label: string, valoreEur: number, isBold: boolean = false, isNegative: boolean = false) => {
+  const rigaTotale = (label: string, valoreEur: number, isBold = false) => {
     doc.font(isBold ? `${FONT}-Bold` : FONT).fontSize(8.5).fillColor(isBold ? '#0f172a' : '#475569');
     doc.text(label, sumX + 8, sumY, { width: sumColWidth * 0.6 });
-    const pref = isNegative ? '-€ ' : '€ ';
-    doc.text(`${pref}${valoreEur.toFixed(2)}`, sumX + sumColWidth * 0.6, sumY, { width: sumColWidth * 0.35, align: 'right' });
+    doc.text(formattaEuro(valoreEur), sumX + sumColWidth * 0.6, sumY, { width: sumColWidth * 0.35, align: 'right' });
     sumY += 13;
   };
 
   const impEur = data.totaleImponibileEuro !== undefined ? data.totaleImponibileEuro : data.totaleEuro;
   rigaTotale('Imponibile:', impEur);
   if (data.totaleCassaEuro && data.totaleCassaEuro > 0) {
-    rigaTotale(`Rivalsa Cassa (${data.tipoCassa || '4%'}):`, data.totaleCassaEuro);
+    rigaTotale('Rivalsa previdenziale:', data.totaleCassaEuro);
   }
   if (data.totaleIvaEuro !== undefined && data.totaleIvaEuro > 0) {
-    rigaTotale('IVA:', data.totaleIvaEuro);
+    rigaTotale(data.esigibilitaIva === 'differita' ? 'IVA a esigibilità differita:' : 'IVA:', data.totaleIvaEuro);
   }
   if (data.totaleBolloEuro && data.totaleBolloEuro > 0) {
     rigaTotale('Bollo Virtuale:', data.totaleBolloEuro);
@@ -201,32 +248,37 @@ export async function generateInvoicePdfBuffer(data: FatturaPdfData): Promise<Bu
 
   doc.moveTo(sumX + 6, sumY).lineTo(sumX + sumColWidth - 6, sumY).strokeColor('#cbd5e1').lineWidth(0.5).stroke();
   sumY += 4;
-  rigaTotale('TOTALE FATTURA:', data.totaleEuro, true);
+  rigaTotale(proforma ? 'TOTALE PROFORMA:' : isNote ? 'TOTALE NOTA DI CREDITO:' : 'TOTALE FATTURA:', data.totaleEuro, true);
 
   if (data.totaleRitenutaEuro && data.totaleRitenutaEuro > 0) {
-    rigaTotale("Ritenuta d'Acconto:", data.totaleRitenutaEuro, false, true);
+    rigaTotale("Ritenuta d'acconto:", -data.totaleRitenutaEuro);
   }
+  if (ivaSplit > 0) rigaTotale('IVA split payment:', -ivaSplit);
 
   const nettoEur = data.nettoAPagareEuro !== undefined ? data.nettoAPagareEuro : data.totaleEuro;
   doc.rect(sumX + 4, sumY - 2, sumColWidth - 8, 18).fill('#1e3a8a');
   doc.font(`${FONT}-Bold`).fontSize(9).fillColor('#ffffff');
-  doc.text('NETTO A PAGARE:', sumX + 8, sumY + 3);
-  doc.text(`€ ${nettoEur.toFixed(2)}`, sumX + sumColWidth * 0.5, sumY + 3, { width: sumColWidth * 0.45, align: 'right' });
+  doc.text(isNote ? 'NETTO A CREDITO:' : 'NETTO A PAGARE:', sumX + 8, sumY + 3);
+  doc.text(formattaEuro(nettoEur), sumX + sumColWidth * 0.5, sumY + 3, { width: sumColWidth * 0.45, align: 'right' });
 
   // 5. Note a piè di pagina
-  if (data.note) {
-    curY = ySummary + 120;
-    doc.font(`${FONT}-Bold`).fontSize(8).fillColor('#475569').text('Note:', MARGINE, curY);
-    doc.font(FONT).fontSize(7.5).fillColor('#64748b').text(data.note, MARGINE, curY + 10, { width: larghezzaUtile });
+  curY = ySummary + altezzaRiepilogo + 12;
+  for (const [titolo, testo] of [['Note:', data.note], ['Note a piè di pagina:', data.notePiePagina]]) {
+    if (!testo || !titolo) continue;
+    nuovaPaginaSeServe(24);
+    doc.font(`${FONT}-Bold`).fontSize(8).fillColor('#475569').text(titolo, MARGINE, curY);
+    doc.font(FONT).fontSize(7.5).fillColor('#64748b').text(testo, MARGINE, curY + 10, { width: larghezzaUtile });
+    curY = doc.y + 10;
   }
 
-  // Footer di conformità
-  doc.font(FONT).fontSize(7).fillColor('#94a3b8').text(
-    `Documento generato da BluMan Advisory Platform • Conforme tracciato SDI FatturaPA 1.2 • Art. 21 DPR 633/72`,
-    MARGINE,
-    doc.page.height - 30,
-    { width: larghezzaUtile, align: 'center' }
-  );
+  const pagine = doc.bufferedPageRange();
+  const testoFooter = proforma ? 'Proforma - Documento non fiscale' : 'Copia PDF generata con BluMan';
+  for (let pagina = pagine.start; pagina < pagine.start + pagine.count; pagina += 1) {
+    doc.switchToPage(pagina);
+    const etichetta = pagine.count === 1 ? testoFooter : `${testoFooter}  |  ${pagina + 1}/${pagine.count}`;
+    doc.font(FONT).fontSize(7).fillColor('#94a3b8');
+    doc.text(etichetta, (doc.page.width - doc.widthOfString(etichetta)) / 2, doc.page.height - 30, { lineBreak: false });
+  }
 
   return await pdfDocToBuffer(doc);
 }

@@ -14,6 +14,8 @@ import { leggiIntervalloData, filtroData } from '../util/intervalloData.js';
 import { moduloKycAttivo } from '../util/guardiaModuli.js';
 import { messaggioBloccoKyc, operativitaBloccataDaKyc } from '../services/kycGate.js';
 import { rifiutoDatiClienteMancanti } from '../domain/datiFiscaliCliente.js';
+import { residuoRataCentesimi } from '../domain/stornoIncasso.js';
+import { contaVincoliDocumento, motivoBloccoDocumento } from '../domain/bozzaFattura.js';
 
 export async function registraRotteContabilitaRegistro(server: FastifyInstance, app: AppPort): Promise<void> {
   // ─── COMPATIBILITÀ ROTTE PRECEDENTI ────────────────────────────────
@@ -160,23 +162,30 @@ export async function registraRotteContabilitaRegistro(server: FastifyInstance, 
           ],
         } : {}),
       };
-      const [fatture, totale, emesso, incassato, sospeso, noteCredito] = await Promise.all([
+      const [fatture, totale, emesso, incassato, rateAperte, noteCredito] = await Promise.all([
         prisma.fattura.findMany({ where, include, skip, take: limit, orderBy: { [campo]: sortOrder } }),
         prisma.fattura.count({ where }),
         prisma.fattura.aggregate({
-          where: { ...where, tipoDocumento: 'fattura', stato: { not: 'bozza' } },
+          where: { ...where, tipoDocumento: 'fattura', AND: [{ stato: { not: 'bozza' } }] },
           _sum: { totaleDocumentoCentesimi: true },
         }),
         prisma.fattura.aggregate({
-          where: { ...where, tipoDocumento: 'fattura', stato: 'incassata' },
+          where: { ...where, tipoDocumento: 'fattura', AND: [{ stato: 'incassata' }] },
           _sum: { totaleDocumentoCentesimi: true },
         }),
-        prisma.fattura.aggregate({
-          where: { ...where, tipoDocumento: 'fattura', stato: 'emessa' },
-          _sum: { totaleDocumentoCentesimi: true },
+        prisma.scadenzaIncasso.findMany({
+          where: {
+            tenantId,
+            stato: { notIn: ['incassato', 'stornata'] },
+            fattura: { ...where, tipoDocumento: 'fattura', AND: [{ stato: 'emessa' }] },
+          },
+          select: {
+            importoCentesimi: true,
+            registrazioniRegistrate: { select: { importoIncassatoCentesimi: true } },
+          },
         }),
         prisma.fattura.aggregate({
-          where: { ...where, tipoDocumento: 'nota_credito' },
+          where: { ...where, tipoDocumento: 'nota_credito', AND: [{ stato: { not: 'bozza' } }] },
           _sum: { totaleDocumentoCentesimi: true },
         }),
       ]);
@@ -186,7 +195,7 @@ export async function registraRotteContabilitaRegistro(server: FastifyInstance, 
         riepilogo: {
           totaleEmessoCentesimi: emesso._sum.totaleDocumentoCentesimi ?? 0,
           totaleIncassatoCentesimi: incassato._sum.totaleDocumentoCentesimi ?? 0,
-          totaleSospesoCentesimi: sospeso._sum.totaleDocumentoCentesimi ?? 0,
+          totaleSospesoCentesimi: rateAperte.reduce((totale, rata) => totale + residuoRataCentesimi(rata), 0),
           totaleNoteCreditoCentesimi: noteCredito._sum.totaleDocumentoCentesimi ?? 0,
         },
       });
@@ -280,10 +289,18 @@ export async function registraRotteContabilitaRegistro(server: FastifyInstance, 
           fatturaOrigine: true,
           noteCredito: true,
           auditLogFatture: { orderBy: { createdAt: 'desc' } },
+          _count: contaVincoliDocumento,
         },
       });
       if (!fattura) return reply.code(404).send({ errore: 'Fattura non trovata' });
-      return reply.send(fattura);
+      const blocco = motivoBloccoDocumento(fattura);
+      const motivoBlocco = blocco ?? (fattura.tipoDocumento === 'nota_credito' && (
+        !fattura.fatturaOrigine || !fattura.auditLogFatture.some(evento => evento.azione === 'bozza_nota_credito')
+      ) ? 'La bozza non ha un riferimento valido. Eliminala e ricreala dalla fattura di origine.' : null);
+      return reply.send({
+        ...fattura,
+        operazioniBozza: { modificabile: !motivoBlocco, eliminabile: !blocco, motivoBlocco },
+      });
     } catch (err: any) {
       return reply.code(500).send({ errore: err?.message || 'Errore lettura dettaglio fattura' });
     }

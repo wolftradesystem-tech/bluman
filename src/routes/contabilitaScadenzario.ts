@@ -109,6 +109,7 @@ export async function registraRotteContabilitaScadenzario(server: FastifyInstanc
                 },
               });
               if (!scadenza) return { nonTrovata: true as const };
+              if (scadenza.fattura.stato === 'bozza') return { fatturaBozza: true as const };
 
               // Il conto deve essere dello studio: un id qualunque non diventa un saldo.
               const conto = await tx.contoBancario.findFirst({
@@ -210,6 +211,9 @@ export async function registraRotteContabilitaScadenzario(server: FastifyInstanc
 
       if ('nonTrovata' in esito) {
         return reply.code(404).send({ errore: 'Scadenza incasso non trovata' });
+      }
+      if ('fatturaBozza' in esito) {
+        return reply.code(409).send({ errore: 'Non puoi registrare un incasso su una bozza.' });
       }
       if ('contoNonTrovato' in esito) {
         return reply.code(400).send({ errore: 'Il conto indicato non esiste fra i conti dello studio.' });

@@ -22,6 +22,7 @@
  */
 import { beforeEach, describe, expect, it } from 'vitest';
 import { PrismaApp } from './adapters/prisma/prismaApp.js';
+import { calcolaRiepilogoIvaDaRighe } from './services/mappaturaFatturaSdi.js';
 
 const TENANT = '00000000-0000-0000-0000-000000000001';
 
@@ -103,6 +104,26 @@ describe('l\'importo di riga è l\'imponibile: l\'IVA si somma sopra, non si sco
     expect(d.totaleIvaCentesimi).toBe(3300); // 22% di 15000
     expect(d.totaleDocumentoCentesimi).toBe(18300);
     expect(d.nettoAPagareCentesimi).toBe(18300);
+  });
+
+  it.each([[333, 147], [103, 45]])('due righe da %s centesimi: IVA e totale coerenti con il riepilogo XML', async (imponibileRiga, ivaAttesa) => {
+    const { prisma, catturato } = fintoPrisma(CLIENTE_STANDARD);
+    const app = new PrismaApp(prisma, TENANT);
+
+    await app.emettiFattura(corpo([{ importo: imponibileRiga }, { importo: imponibileRiga }]));
+
+    const fattura = catturato.creato;
+    const righe: Array<{ ivaCentesimi: number; totaleRigaCentesimi: number }> = fattura.righe.create;
+    const totaleAtteso = 2 * imponibileRiga + ivaAttesa;
+    expect(fattura.totaleIvaCentesimi).toBe(ivaAttesa);
+    expect(fattura.totaleDocumentoCentesimi).toBe(totaleAtteso);
+    expect(fattura.nettoAPagareCentesimi).toBe(totaleAtteso);
+    expect(righe.reduce((somma, riga) => somma + riga.ivaCentesimi, 0)).toBe(ivaAttesa);
+    expect(righe.reduce((somma, riga) => somma + riga.totaleRigaCentesimi, 0)).toBe(totaleAtteso);
+    expect(calcolaRiepilogoIvaDaRighe(fattura.righe.create, fattura)).toMatchObject([{
+      imponibileImporto: 2 * imponibileRiga / 100,
+      imposta: ivaAttesa / 100,
+    }]);
   });
 });
 

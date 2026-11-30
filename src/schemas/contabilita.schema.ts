@@ -25,6 +25,8 @@ export const EmettiFatturaSchema = z.object({
   preventivoId: z.string().optional().nullable(),
   contrattoRicorrenteId: z.string().optional().nullable(),
   tipoDocumento: z.enum(['fattura', 'nota_credito', 'parcella', 'acconto']).default('fattura'),
+  tipoClienteFiscale: z.enum(['business_italia', 'privato_italia', 'estero']).optional(),
+  canale: z.enum(['sdi', 'standard']).optional(),
   data: z.string().or(z.date()).default(() => new Date()).transform((val) => new Date(val)),
   condizionePagamento: z.enum(['immediato', 'bonifico_30gg', 'bonifico_60gg', 'bonifico_30_60gg', 'bonifico_fine_mese', 'personalizzato']).default('bonifico_30gg'),
   metodoPagamento: z.enum(['bonifico', 'carta', 'assegno', 'contanti', 'stripe']).default('bonifico'),
@@ -58,6 +60,28 @@ export const StornaIncassoSchema = z.object({
     .min(LUNGHEZZA_MINIMA_MOTIVO_STORNO, `Scrivi il motivo dello storno (almeno ${LUNGHEZZA_MINIMA_MOTIVO_STORNO} caratteri).`)
     .max(LUNGHEZZA_MASSIMA_MOTIVO_STORNO, `Il motivo dello storno è troppo lungo (massimo ${LUNGHEZZA_MASSIMA_MOTIVO_STORNO} caratteri).`),
 });
+
+export const NotaCreditoSchema = z.object({
+  modalita: z.enum(['totale', 'parziale'], 'Scegli se la nota di credito è totale o parziale.'),
+  motivo: z.enum(['errore_esposizione', 'reso_merce', 'sconto_post_fattura', 'abbuono', 'annullo_totale', 'correzione_dati']),
+  bozza: z.boolean().optional(),
+  note: z.string().trim().max(2000).optional(),
+  righe: z.array(z.object({
+    rigaId: z.string().min(1, 'Indica la riga da rettificare.'),
+    quantita: z.number().positive('La quantità da rettificare deve essere maggiore di zero.').optional(),
+  })).min(1, 'Seleziona almeno una riga per emettere una nota di credito parziale.').optional(),
+}).superRefine((dati, ctx) => {
+  const { modalita } = dati;
+  if (modalita === 'parziale' && !dati.righe) {
+    ctx.addIssue({ code: 'custom', path: ['righe'], message: 'Seleziona almeno una riga per emettere una nota di credito parziale.' });
+  } else if (modalita === 'totale' && dati.righe) {
+    ctx.addIssue({ code: 'custom', path: ['righe'], message: 'Per annullare il documento scegli lo storno totale senza selezionare righe.' });
+  } else if (modalita === 'parziale' && dati.motivo === 'annullo_totale') {
+    ctx.addIssue({ code: 'custom', path: ['motivo'], message: 'Scegli un motivo compatibile con la nota di credito parziale.' });
+  }
+});
+
+export type DatiNotaCredito = z.infer<typeof NotaCreditoSchema>;
 
 export const CreaMovimentoPrimaNotaSchema = z.object({
   data: z.string().or(z.date()).default(() => new Date()).transform((val) => new Date(val)).optional(),

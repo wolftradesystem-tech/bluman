@@ -3,6 +3,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { TabProposta } from './TabProposta';
+import { scaricaDocumentoClient } from '../../api/client';
+
+vi.mock('../../api/client', () => ({ scaricaDocumentoClient: vi.fn() }));
 
 const props = (anagraficaStudio: 'caricamento' | 'ok' | 'errore', riprova = vi.fn()): any => ({
   signed: false, eidasSeal: null, clientName: 'Cliente', moduliProposti: [],
@@ -53,5 +56,20 @@ describe('TabProposta — lettera e firma dipendono dall anagrafica dello studio
     expect(screen.queryByText(/Scegli come firmare/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Riprova' }));
     expect(riprova).toHaveBeenCalled();
+  });
+});
+
+describe('TabProposta — copie firmate', () => {
+  it('scarica entrambe le copie con nomi senza prefisso di archivio', () => {
+    const prefisso = '/uploads/00000000-0000-0000-0000-000000000001_1796053849182_';
+    const fileFirmatoUrl = `${prefisso}Lettera_incarico_firmata.pdf?firma=cliente`;
+    const fileControfirmatoUrl = `${prefisso}Lettera_incarico_controfirmata.pdf?firma=studio`;
+    render(<TabProposta {...props('ok')} signed eidasSeal={{ fileFirmatoUrl, fileControfirmatoUrl }} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Scarica lettera controfirmata/ }));
+    expect(scaricaDocumentoClient).toHaveBeenCalledWith(fileControfirmatoUrl, 'Lettera_incarico_controfirmata.pdf');
+
+    fireEvent.click(screen.getByRole('button', { name: /Scarica la copia firmata dal cliente/ }));
+    expect(scaricaDocumentoClient).toHaveBeenCalledWith(fileFirmatoUrl, 'Lettera_incarico_firmata.pdf');
   });
 });

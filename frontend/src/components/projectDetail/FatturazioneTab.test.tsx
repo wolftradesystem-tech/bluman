@@ -100,22 +100,31 @@ describe('F2 — niente righe o conferme fabbricate', () => {
   it('progetto senza voci: la proforma non riceve una riga «Incarico Professionale»', () => {
     render(<FatturazioneTab project={progetto({ mods: [] })} onRefresh={vi.fn()} />);
 
-    fireEvent.click(screen.getByRole('button', { name: /Redigi Proforma in Document Studio/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Prepara bozza per proforma/ }));
 
     expect(attenzione).toHaveBeenCalled();
     expect(navigate).not.toHaveBeenCalled();
     expect(sessionStorage.getItem('bluman_proforma_table_rows')).toBeNull();
   });
 
-  it('progetto con voci: la proforma riceve le voci vere', () => {
+  it('con voci senza valore richiede di impostare l’importo prima della proforma', () => {
     render(<FatturazioneTab project={progetto()} onRefresh={vi.fn()} />);
 
-    fireEvent.click(screen.getByRole('button', { name: /Redigi Proforma in Document Studio/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Prepara bozza per proforma/ }));
 
-    const salvato = JSON.parse(sessionStorage.getItem('bluman_proforma_table_rows') || '{}');
-    expect(salvato.rows.map((r: any) => r.titolo)).toEqual(['Parere']);
-    expect(salvato.rows[0].importo).toBeNull();
-    expect(navigate).toHaveBeenCalled();
+    expect(attenzione).toHaveBeenCalledWith(expect.stringMatching(/indica l'importo per: Parere/));
+    expect(navigate).not.toHaveBeenCalled();
+    const compositore = screen.getByRole('dialog');
+    expect(compositore).toBeVisible();
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.change(screen.getByLabelText('Importo Parere'), { target: { value: '300.15' } });
+    const pulsante = screen.getAllByRole('button', { name: /Prepara bozza per proforma/ }).find(bottone => compositore.contains(bottone));
+    expect(pulsante).toBeDefined();
+    fireEvent.click(pulsante!);
+    expect(navigate).toHaveBeenCalledWith('/invoices', { state: { preparaProforma: expect.objectContaining({
+      progettoId: 'p-1', righe: [expect.objectContaining({ descrizione: '[Modulo A] Parere', prezzoUnitarioCent: 30015, aliquotaIva: 22 })],
+    }) } });
+    expect(emettiFatturaApi).not.toHaveBeenCalled();
   });
 });
 

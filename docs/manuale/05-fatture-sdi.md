@@ -5,8 +5,33 @@ Il registro **Fatture/NC** (`/invoices`) emette e traccia fatture e note di cred
 tracciato **XML SdI** (FatturaPA).
 - **Emettere una fattura**: dal registro o da scheda progetto (fattura su **modulo** completo,
   parziale o milestone libera); si scelgono cliente, righe, canale (SdI / standard).
-- **Nota di Credito**: totale o **parziale per riga** (selezioni righe e quantità); i totali si
-  ricalcolano dalle righe scelte.
+- **Consultare un documento**: clicca il suo numero nel registro, oppure in **Fatturazione** dal
+  progetto. La stessa scheda di **Nuova Fattura / Bozza** mostra le righe, i dati
+  fiscali, gli importi salvati e le scadenze. Dalla fattura si aprono le note collegate e da ogni
+  nota si può tornare alla fattura di riferimento.
+- **Modificare una bozza**: nel registro scegli **Gestisci bozza → Modifica bozza**. Salva le
+  modifiche prima di emettere. Se ci sono note di credito collegate, rate, incassi o movimenti
+  di Prima Nota, la scheda indica il blocco e impedisce anche l’eliminazione. Il collegamento
+  al cliente, al progetto o alla fattura d’origine della nota non è di per sé un blocco.
+- **Dopo l’emissione**: il documento non si modifica né si elimina. La rettifica di una fattura
+  emessa passa da una nota di credito; uno scarto SdI segue il flusso di ripresentazione separato.
+- **Nota di Credito**: usa **NC** sulla fattura emessa, anche se saldata. Per una rettifica
+  parziale seleziona almeno una riga e indica le quantità. Per chiudere la fattura scegli lo
+  storno totale: se ci sono già note di credito, storna solo il residuo. **Salva bozza** non
+  assegna un numero definitivo e non tocca rate, incassi o Prima Nota. Verifica gli importi
+  nella scheda, poi scegli **Emetti nota di credito**. Se il residuo è cambiato, rivedi e
+  risalva la bozza prima dell'emissione.
+- **PDF**: la fattura riporta le condizioni di pagamento in chiaro; la nota di credito riporta
+  la fattura di riferimento e il **netto a credito**, senza IBAN, rate o istruzioni di pagamento.
+  Le note personalizzate restano nel PDF, anche negli allegati email. PDF, XML e invio email
+  sono disponibili dopo l'emissione; emettere dal registro non trasmette automaticamente a SdI.
+- **Proforma**: apri una fattura o una bozza e scegli **Scarica proforma**. Il PDF usa le stesse
+  righe, aliquote, sconti, totali, modalità di pagamento e note del PDF della fattura. È marcato
+  **Documento non fiscale**, non usa un numero definitivo e non aggiorna la contabilità.
+  Dalla scheda del progetto scegli **Prepara bozza per proforma**, controlla le righe e salvala:
+  per conservare gli stessi importi emetti la fattura da quella bozza. Le scadenze della proforma
+  in bozza sono indicative; quelle definitive partono dalla data di emissione. Il modello libero
+  di Document Studio non legge gli importi della fattura.
 - **SdI**: generazione XML e connettore 1-click; il registro mostra lo **stato SdI** e le fatture
   scartate/da ritrasmettere.
 - **Filtri**: ricerca, stato, e **periodo** (data di emissione) — che circoscrive anche i totali del
@@ -32,8 +57,11 @@ tracciato **XML SdI** (FatturaPA).
   È il rovescio della medaglia di «niente stato in più», e vale la pena saperlo prima di cancellare.
 - **IVA e totali**: calcolati dal motore (`calcolaTotaliFattura`/`fatturaEngine`); riepilogo IVA SdI
   coerente con arrotondamento **di gruppo** (evita il ±1 cent che l'SdI rifiuta).
-- **NC parziale**: la fattura resta `emessa` se lo storno non copre tutto; le rate aperte calano in
-  proporzione, una rata azzerata senza incassi diventa `stornata`.
+- **NC parziale**: non annulla la fattura; riduce il residuo delle rate aperte in proporzione, e
+  una rata azzerata senza incassi diventa `stornata`. Non si possono rettificare più quantità o
+  importi di quelli rimasti, né emettere una nota di credito su un'altra nota di credito.
+- **NC totale**: chiude la fattura e registra in Prima Nota, come uscita, solo quanto risulta già
+  incassato. La registrazione contabile non esegue un bonifico.
 - **Gate KYC**: l'emissione può essere vincolata alla compliance del cliente (§13).
 - **L'XML si compone solo con l'anagrafica dello studio completa**: scaricandolo
   (`GET /invoices/:id/sdi-xml`) con uno dei sei campi obbligatori vuoto la risposta è **409** e il
@@ -54,8 +82,8 @@ tracciato **XML SdI** (FatturaPA).
 ## ⚠️ Stati limite & errori
 - **Mancano i dati del cliente** → la fattura **non si emette** (409), dal progetto, dal registro e dal canone Retainer: il messaggio elenca cosa manca e il pulsante porta alla scheda del cliente. Servono **partita IVA o codice fiscale** (ne basta uno; non richiesti al cliente estero) e un **indirizzo** (sede legale o residenza). Non è stato emesso niente e nessun numero è stato usato. La nota di credito non è bloccata: corregge un documento già uscito.
 - Incassare una rata **stornata** → **409**.
-- `PUT /invoices/:id` atomico (niente stati incoerenti).
-- SdI scartata: ritrasmissione (scarto tecnico) **o** NC + riemissione (scarto di contenuto) — la UI guida.
+- Modifica, cancellazione ed emissione verificano stato e collegamenti nella stessa transazione.
+- SdI scartata: verifica l'esito e usa **Ripresenta SdI**, senza riportare il documento in bozza.
 
 ## 🔧 Nota tecnica
 - Rotte: `src/routes/contabilitaRegistro.ts` (`GET /invoices`, filtri+periodo+riepilogo),

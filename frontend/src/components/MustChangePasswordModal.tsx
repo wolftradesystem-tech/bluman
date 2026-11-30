@@ -8,7 +8,7 @@ interface MustChangePasswordModalProps {
     email?: string;
     ruolo?: string;
   } | null;
-  onSuccess: () => void;
+  onSuccess: (jwtToken: string) => void;
 }
 
 export function MustChangePasswordModal({ user, onSuccess }: MustChangePasswordModalProps) {
@@ -59,19 +59,9 @@ export function MustChangePasswordModal({ user, onSuccess }: MustChangePasswordM
 
     setLoading(true);
     try {
-      await cambiaPasswordStaffApi(currentPassword, newPassword);
-
-      const userRaw = localStorage.getItem("bluman_user");
-      if (userRaw) {
-        try {
-          const u = JSON.parse(userRaw);
-          u.mustChangePassword = false;
-          u.stato = "attivo";
-          localStorage.setItem("bluman_user", JSON.stringify(u));
-        } catch {}
-      }
-
-      onSuccess();
+      const esito = await cambiaPasswordStaffApi(currentPassword, newPassword);
+      if (!esito?.token) throw new Error("Il server non ha confermato la nuova sessione.");
+      onSuccess(esito.token);
     } catch (err: any) {
       setError(err.message || "Errore durante l'aggiornamento della password");
     } finally {

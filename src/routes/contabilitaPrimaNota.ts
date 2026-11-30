@@ -192,6 +192,11 @@ export async function registraRotteContabilitaPrimaNota(server: FastifyInstance,
     const body = parseResult.data;
 
     try {
+      if (body.fatturaId) {
+        const documento = await prisma.fattura.findFirst({ where: { id: body.fatturaId, tenantId }, select: { stato: true } });
+        if (!documento) return reply.code(404).send({ errore: 'Documento non trovato.' });
+        if (documento.stato === 'bozza') return reply.code(409).send({ errore: 'Non puoi collegare un movimento di Prima Nota a una bozza.' });
+      }
       // Movimento e saldo del conto si scrivono insieme (`services/primaNotaMovimento.ts`): le due
       // chiamate separate di prima potevano restare a metà, e il saldo era quello che restava
       // indietro senza che nessuno se ne accorgesse.

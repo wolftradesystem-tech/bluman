@@ -1,14 +1,14 @@
+import { nomeFileLeggibile } from '../../utils';
 import { getTenantStorageKey } from '../../utils/tenant';
 
 // §2.9 — converte una riga della tabella `documento` (API GET /documenti) nella forma
 // usata dalla griglia del vault (nome/cat/formato/url).
 export function documentoApiAVista(d: any, projectId: string): any {
-  // Il prefisso `${Date.now()}_` aggiunto dall'archivio per evitare omonimie non va mostrato.
-  const nome = decodeURIComponent((d.fileUrl || '').split('?')[0].split('/').pop() || 'Documento').replace(/^\d{13}_/, '');
+  const nome = nomeFileLeggibile(null, d.fileUrl);
   const dataFmt = d.createdAt ? new Date(d.createdAt).toLocaleDateString('it-IT') : '';
   return {
     id: d.id,
-    dbDoc: true,
+    dbDoc: d,
     nome,
     titolo: nome.replace(/\.[^/.]+$/, ''),
     cat: d.categoriaDoc && d.categoriaDoc !== 'generico' ? d.categoriaDoc : 'Allegati Progetto',

@@ -258,6 +258,8 @@ export function buildServer(app: AppPort): FastifyInstance {
     'GET /uploads/:filename',
   ]);
 
+  const ROTTE_PRIMO_ACCESSO = new Set(['GET /auth/me', 'POST /auth/change-password']);
+
   // §3.1 — CORS con whitelist esplicita: `origin: true` rifletteva qualunque Origin,
   // quindi qualsiasi sito poteva chiamare l'API dal browser di un operatore loggato.
   // Le origini ammesse si elencano in CORS_ORIGINS (separate da virgola; una voce che
@@ -439,6 +441,7 @@ export function buildServer(app: AppPort): FastifyInstance {
     let tenantId = TENANT_DEFAULT; // Default Studio Tenant
     let ruolo: Ruolo | undefined;
     let autenticato = false;
+    let primoAccesso = false;
     let payload = null as ReturnType<typeof verifyJwt>;
     const authHeader = req.headers.authorization;
     let token = authHeader && authHeader.startsWith('Bearer ') ? authHeader.split(' ')[1] : undefined;
@@ -493,6 +496,7 @@ export function buildServer(app: AppPort): FastifyInstance {
               utente.stato !== 'disattivato' &&
               utente.sessionVersion === verificato.sessionVersion,
             );
+            primoAccesso = autenticato && utente?.stato === 'invitato';
           }
         } catch (err) {
           // Verifica identità fail-closed: un DB irraggiungibile non trasforma un token
@@ -501,7 +505,7 @@ export function buildServer(app: AppPort): FastifyInstance {
           autenticato = false;
         }
 
-        if (autenticato) {
+        if (autenticato && !primoAccesso) {
           const durataMinuti =
             ruolo === 'cliente' ? DURATA_SESSIONE_CLIENTE_MINUTI : DURATA_SESSIONE_OPERATORE_MINUTI;
           const adesso = Math.floor(Date.now() / 1000);
@@ -513,6 +517,12 @@ export function buildServer(app: AppPort): FastifyInstance {
           }
         }
       }
+    }
+
+    const chiaveRotta = `${req.method} ${patternRotta ?? req.url}`;
+    const rottaEsistente = patternRotta !== undefined;
+    if (primoAccesso && req.method !== 'OPTIONS' && (rottaEsistente || isDocsRoute) && !ROTTE_PRIMO_ACCESSO.has(chiaveRotta)) {
+      return reply.code(403).send({ errore: 'Cambia la password temporanea prima di accedere allo studio.' });
     }
 
     if (isDocsRoute) {
@@ -527,8 +537,6 @@ export function buildServer(app: AppPort): FastifyInstance {
       return;
     }
 
-    const chiaveRotta = `${req.method} ${patternRotta ?? req.url}`;
-    const rottaEsistente = patternRotta !== undefined;
     if (req.method !== 'OPTIONS' && rottaEsistente && !autenticato && !ROTTE_PUBBLICHE.has(chiaveRotta)) {
       return reply.code(401).send({ errore: 'Non autenticato' });
     }

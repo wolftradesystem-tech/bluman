@@ -14,7 +14,7 @@ import {
   type RigaFatturaInput,
   type OpzioniCalcoloFattura,
 } from '../../../src/services/fatturaEngine';
-import sorgenteInvoicesPage from '../pages/InvoicesPage.tsx?raw';
+import sorgenteSchedaFattura from '../components/contabilita/SchedaFatturaModal.tsx?raw';
 
 describe('risolviAliquotaIva — il regime del cliente vince, con ripiego per tipo documento', () => {
   it('usa l\'aliquota registrata sul cliente quando c\'è', () => {
@@ -58,15 +58,12 @@ describe('calcolaTotaliFattura — l\'IVA si somma sopra l\'imponibile', () => {
   });
 });
 
-describe('calcolaTotaliFatturaRighe — arrotonda l\'IVA per riga come il backend', () => {
-  it('due righe da 3,33 € al 22%: 73c per riga = 1,46 €, NON 1,47 € dell\'aggregato', () => {
-    // È il caso che la revisione ha usato: arrotondare una volta sola sull'imponibile aggregato
-    // (round(6,66·0,22)=1,47) diverge dal backend, che arrotonda per riga (2×round(3,33·0,22)=2×0,73
-    // =1,46). L'anteprima deve dire 1,46, come il documento salvato.
-    const t = calcolaTotaliFatturaRighe([3.33, 3.33], 22);
-    expect(t.iva).toBeCloseTo(1.46, 2);
-    expect(t.imponibile).toBeCloseTo(6.66, 2);
-    expect(t.totale).toBeCloseTo(8.12, 2);
+describe('calcolaTotaliFatturaRighe — arrotonda l\'IVA sul gruppo', () => {
+  it.each([
+    [3.33, 6.66, 1.47, 8.13],
+    [1.03, 2.06, 0.45, 2.51],
+  ])('due righe da %s euro al 22%%: anteprima coerente con il riepilogo', (importo, imponibile, iva, totale) => {
+    expect(calcolaTotaliFatturaRighe([importo, importo], 22)).toEqual({ imponibile, iva, totale });
   });
 
   it('riga singola: coincide con calcolaTotaliFattura', () => {
@@ -136,8 +133,8 @@ describe('calcolaTotaliAnteprimaFattura — gli stessi numeri di fatturaEngine',
     expect(calcolaTotaliAnteprimaFattura(riga(SOGLIA_BOLLO_CENTESIMI_BACKEND + 1)).totaleBolloCentesimi).toBe(200);
   });
 
-  it('InvoicesPage non ricalcola i totali a mano', () => {
-    expect(sorgenteInvoicesPage).toContain('calcolaTotaliAnteprimaFattura(');
-    expect(sorgenteInvoicesPage).not.toContain('* 0.22');
+  it('il compositore della scheda non ricalcola i totali a mano', () => {
+    expect(sorgenteSchedaFattura).toContain('calcolaTotaliAnteprimaFattura(');
+    expect(sorgenteSchedaFattura).not.toContain('* 0.22');
   });
 });

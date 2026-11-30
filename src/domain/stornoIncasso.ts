@@ -12,13 +12,26 @@ export interface RegistrazionePerStorno {
   stornoDiId?: string | null;
 }
 
+interface ImportoRegistrazione {
+  importoIncassatoCentesimi?: number | null;
+}
+
+export interface RataConImporti {
+  importoCentesimi: number | null;
+  registrazioniRegistrate?: ReadonlyArray<ImportoRegistrazione> | null;
+}
+
 /** Il motivo si scrive davvero: è ciò che resta nel registro accanto a chi ha stornato. */
 export const LUNGHEZZA_MINIMA_MOTIVO_STORNO = 5;
 export const LUNGHEZZA_MASSIMA_MOTIVO_STORNO = 500;
 
 /** Quanto è stato incassato davvero su una rata: incassi meno storni. */
-export function totaleIncassatoCentesimi(registrazioni: ReadonlyArray<RegistrazionePerStorno>): number {
-  return registrazioni.reduce((tot, r) => tot + r.importoIncassatoCentesimi, 0);
+export function totaleIncassatoCentesimi(registrazioni: ReadonlyArray<ImportoRegistrazione>): number {
+  return registrazioni.reduce((totale, registrazione) => totale + (registrazione.importoIncassatoCentesimi ?? 0), 0);
+}
+
+export function residuoRataCentesimi(rata: RataConImporti): number {
+  return Math.max(0, (rata.importoCentesimi ?? 0) - totaleIncassatoCentesimi(rata.registrazioniRegistrate ?? []));
 }
 
 /** Gli incassi che si possono ancora stornare: non sono storni e nessuno storno li nomina. */

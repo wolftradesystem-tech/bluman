@@ -784,16 +784,16 @@ export class PrismaApp implements AppPort {
     const nextProgressivo = (lastFattura?.numeroProgressivoSerie || 0) + 1;
     const numeroUfficiale = `FT-${anno}/${nextProgressivo.toString().padStart(3, '0')}`;
 
-    // L'importo di riga è l'IMPONIBILE, e l'IVA si somma sopra.
-    //
-    // Prima qui si faceva il contrario: si trattava l'importo come lordo e si scorporava il 22%
-    // (`imp = tot/1.22`). Ma il modale manda l'imponibile — mostra all'utente «imponibile + IVA =
-    // totale» — quindi lo scorporo produceva a database un imponibile più basso di quello approvato
-    // e un totale pari all'imponibile mostrato. Ora le due parti coincidono: l'importo ricevuto è
-    // l'imponibile, l'IVA è calcolata sopra con l'aliquota del cliente, e il totale è la somma.
+    // L'imponibile non si scorpora. L'IVA del gruppo si arrotonda sul totale progressivo:
+    // le differenze ripartiscono i centesimi sulle righe senza divergere dal riepilogo XML.
+    let totImpCent = 0;
+    let totIvaCent = 0;
     const righeCalcolate = input.righe.map((r, idx) => {
       const imponibileRiga = Math.abs(r.importo);
-      const ivaRiga = Math.round((imponibileRiga * aliquota) / 100);
+      totImpCent += imponibileRiga;
+      const ivaProgressiva = Math.round(totImpCent * (aliquota / 100));
+      const ivaRiga = ivaProgressiva - totIvaCent;
+      totIvaCent = ivaProgressiva;
       const totRiga = imponibileRiga + ivaRiga;
       const safeModuloId = (r.moduloProgettoId && validModuliIds.has(r.moduloProgettoId)) ? r.moduloProgettoId : null;
       return {
@@ -819,9 +819,7 @@ export class PrismaApp implements AppPort {
       };
     });
 
-    const totDocCent = righeCalcolate.reduce((acc, r) => acc + r.totaleRigaCentesimi, 0);
-    const totImpCent = righeCalcolate.reduce((acc, r) => acc + r.imponibileCentesimi, 0);
-    const totIvaCent = righeCalcolate.reduce((acc, r) => acc + r.ivaCentesimi, 0);
+    const totDocCent = totImpCent + totIvaCent;
 
     const dataScadenza = new Date();
     dataScadenza.setDate(dataScadenza.getDate() + 30);

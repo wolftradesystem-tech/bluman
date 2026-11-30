@@ -203,7 +203,7 @@ test('percorso del cliente: invito → richiesta compilata → messaggi cifrati 
   await compositore.locator('input[type="file"]').setInputFiles(fileStudio);
   await expect(compositore.getByText(`📎 ${fileStudio.name}`)).toBeVisible();
   await compositore.getByRole('button', { name: 'Invia Ora →' }).click();
-  await expect(bollaDi(testoStudio)).toBeVisible();
+  await expect(bollaDi(testoStudio).getByText('🔒 cifrato', { exact: true })).toBeVisible();
 
   // Il cliente viene avvisato che c'è un messaggio, non di cosa dice.
   const avvisoMessaggio = await leggiEmailDaMailpit(request, { destinatario: emailCliente, oggetto: 'Nuovo messaggio dallo studio' });

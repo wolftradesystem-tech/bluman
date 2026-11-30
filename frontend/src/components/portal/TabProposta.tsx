@@ -8,6 +8,7 @@ import { FoglioA4 } from '../documenti/FoglioA4';
 import { scomponiDocumento } from '../../../../src/util/intestazionePiede';
 import { sanitizzaHtmlDocumento } from '../../../../src/util/htmlSanitizer';
 import { getStudioInfoForTenant, ANAGRAFICA_DA_COMPLETARE } from '../../utils/tenant';
+import { nomeFileLeggibile } from '../../utils';
 import { scaricaDocumentoClient } from '../../api/client';
 import type { AnteprimaLetteraIncarico } from '../../api/firma';
 import type { CanaleOtp, CanaleFirma, RichiestaAddendum } from '../../api/client';
@@ -168,7 +169,7 @@ export function TabProposta({
               {urlFirmata ? (
                 <button
                   type="button"
-                  onClick={() => scaricaDocumentoClient(urlFirmata, urlFirmata.split('?')[0].split('/').pop())}
+                  onClick={() => scaricaDocumentoClient(urlFirmata, nomeFileLeggibile(null, urlFirmata))}
                   style={{ background: 'var(--green)', color: 'var(--pill-green-bg)', border: 'none', padding: '8px 16px', borderRadius: 8, fontSize: 11, fontWeight: 700, cursor: 'pointer' }}
                 >
                   {eidasSeal?.fileControfirmatoUrl ? '📥 Scarica lettera controfirmata' : '📥 Scarica lettera firmata'}
@@ -180,7 +181,7 @@ export function TabProposta({
 
             {urlFirmata && <p>Le prestazioni e gli importi concordati sono nella copia firmata.</p>}
             {eidasSeal?.fileFirmatoUrl && eidasSeal?.fileControfirmatoUrl && (
-              <button type="button" className="btn btn-secondary btn-sm" onClick={() => scaricaDocumentoClient(eidasSeal.fileFirmatoUrl)}>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => scaricaDocumentoClient(eidasSeal.fileFirmatoUrl, nomeFileLeggibile(null, eidasSeal.fileFirmatoUrl))}>
                 Scarica la copia firmata dal cliente
               </button>
             )}

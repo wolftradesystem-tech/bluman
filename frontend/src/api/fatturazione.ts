@@ -4,6 +4,60 @@ import { toast } from '../components/ui/ToastProvider';
 import { queryPaginazione, type ParametriListaPaginata } from './paginazione';
 import { cachedQuery, invalidateCache } from './cache';
 import { getCurrentTenantId } from '../utils/tenant';
+import type { RigaAnteprimaFattura, TotaliAnteprimaFattura } from '../utils/fatturazione';
+
+export interface RigaDocumentoFattura extends RigaAnteprimaFattura {
+  id?: string;
+  tipo?: 'modulo_completo' | 'modulo_parziale' | 'milestone_libera';
+  moduloProgettoId?: string | null;
+  articoloId?: string | null;
+  percentuale?: number | null;
+  descrizione: string;
+  unitaMisura: string;
+  totaleRigaCentesimi?: number;
+  moduloProgetto?: { nome: string } | null;
+  articolo?: { nome: string } | null;
+}
+
+interface RiferimentoFattura {
+  id: string;
+  numero: string | null;
+  data: string | null;
+  stato?: 'bozza' | 'emessa' | 'incassata' | 'annullata';
+}
+
+export interface DettaglioFattura extends RiferimentoFattura, TotaliAnteprimaFattura {
+  tipoDocumento: 'fattura' | 'nota_credito';
+  stato: 'bozza' | 'emessa' | 'incassata' | 'annullata';
+  statoSdi?: 'n_a' | 'inviata' | 'consegnata' | 'scartata' | 'mancata_consegna';
+  canale: 'sdi' | 'standard';
+  cliente: { nome: string; piva?: string | null; codiceFiscale?: string | null } | null;
+  progetto: { nome: string } | null;
+  righe: RigaDocumentoFattura[];
+  tipoCassa: string;
+  aliquotaCassa: number;
+  aliquotaRitenuta: number;
+  esigibilitaIva: string;
+  condizionePagamento: string;
+  metodoPagamento: string;
+  contoAccreditoId?: string | null;
+  contoAccredito: { nomeConto: string; iban: string | null; banca: string | null } | null;
+  note: string | null;
+  notePiePagina?: string | null;
+  motivoNotaCredito: string | null;
+  fatturaOrigine: RiferimentoFattura | null;
+  noteCredito: RiferimentoFattura[];
+  operazioniBozza?: { modificabile: boolean; eliminabile: boolean; motivoBlocco: string | null };
+  auditLogFatture?: Array<{ azione: string; dettagli?: { modalita?: string; parziale?: boolean; righeOrigineIds?: string[] } | null }>;
+  scadenzeIncasso: Array<{
+    id: string;
+    numeroRata: number;
+    dataScadenza: string;
+    importoCentesimi: number;
+    stato: 'in_attesa' | 'incassato' | 'parziale' | 'scaduto' | 'stornata';
+    registrazioniRegistrate: Array<{ importoIncassatoCentesimi: number }>;
+  }>;
+}
 
 export interface FatturaPortale {
   id: string;
@@ -200,15 +254,15 @@ export async function generaFatturaRetainerApi(contrattoId: string) {
   return await res.json();
 }
 
-export async function downloadFatturaPdfServerApi(fatturaId: string, numero?: string) {
+async function scaricaPdfContabile(rotta: string, nome: string) {
   try {
-    const res = await apiFetch(`${API_BASE}/invoices/${fatturaId}/pdf`, { headers: getAuthHeaders() });
+    const res = await apiFetch(`${API_BASE}${rotta}`, { headers: getAuthHeaders() });
     if (!res.ok) throw new Error(await leggiErroreApi(res, 'Errore generazione PDF server'));
     const blob = await res.blob();
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `Fattura_${numero || fatturaId}.pdf`;
+    a.download = `${nome.replace(/[^a-zA-Z0-9._-]/g, '-')}.pdf`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -218,6 +272,15 @@ export async function downloadFatturaPdfServerApi(fatturaId: string, numero?: st
     toast.errore('Errore download PDF: ' + err.message);
     return null;
   }
+}
+
+export function downloadFatturaPdfServerApi(fatturaId: string, numero?: string, tipoDocumento?: string) {
+  const prefisso = tipoDocumento === 'nota_credito' ? 'Nota_di_credito' : 'Fattura';
+  return scaricaPdfContabile(`/invoices/${encodeURIComponent(fatturaId)}/pdf`, `${prefisso}_${numero || fatturaId}`);
+}
+
+export function downloadProformaPdfApi(fatturaId: string) {
+  return scaricaPdfContabile(`/invoices/${encodeURIComponent(fatturaId)}/proforma-pdf`, `Proforma_${fatturaId}`);
 }
 
 export async function inviaFatturaEmailApi(fatturaId: string, emailDestinatario?: string) {
@@ -308,6 +371,12 @@ export async function createInvoiceApi(input: any) {
   return await res.json();
 }
 
+export async function fetchDettaglioFatturaApi(id: string): Promise<DettaglioFattura> {
+  const res = await apiFetch(`${API_BASE}/invoices/${encodeURIComponent(id)}`, { headers: getAuthHeaders() });
+  if (!res.ok) throw new Error(await leggiErroreApi(res, 'Errore lettura dettaglio documento'));
+  return await res.json();
+}
+
 export async function updateInvoiceApi(id: string, input: any) {
   const res = await apiFetch(`${API_BASE}/invoices/${id}`, {
     method: 'PUT',
@@ -339,12 +408,17 @@ export async function emettiInvoiceApi(id: string) {
   if (!res.ok) throw await erroreEmissione(res, 'Errore emissione fattura');
   invalidateCache('fattur');
   invalidateCache('scadenz');
+  invalidateCache('prima_nota');
   return await res.json();
 }
 
+export type SelezioneNotaCredito = { motivo: string; note?: string } & (
+  { modalita: 'totale' } | { modalita: 'parziale'; righe: Array<{ rigaId: string; quantita: number }> }
+);
+
 export async function emettiNotaCreditoApi(
   id: string,
-  input: { motivo: string; note?: string; righe?: Array<{ rigaId: string; quantita?: number }> },
+  input: SelezioneNotaCredito,
 ) {
   const res = await apiFetch(`${API_BASE}/invoices/${id}/nota-credito`, {
     method: 'POST',
@@ -354,6 +428,18 @@ export async function emettiNotaCreditoApi(
   if (!res.ok) throw new Error(await leggiErroreApi(res, 'Errore emissione nota di credito'));
   invalidateCache('fattur');
   invalidateCache('scadenz');
+  invalidateCache('prima_nota');
+  return await res.json();
+}
+
+export async function salvaBozzaNotaCreditoApi(origineId: string, input: SelezioneNotaCredito, bozzaId?: string): Promise<{ notaCredito: DettaglioFattura }> {
+  const res = await apiFetch(`${API_BASE}/invoices/${encodeURIComponent(bozzaId ?? origineId)}/nota-credito`, {
+    method: bozzaId ? 'PUT' : 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ ...input, bozza: true }),
+  });
+  if (!res.ok) throw new Error(await leggiErroreApi(res, 'Errore salvataggio bozza nota di credito'));
+  invalidateCache('fattur');
   return await res.json();
 }
 

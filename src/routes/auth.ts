@@ -428,6 +428,10 @@ export async function registraRotteAuth(server: FastifyInstance): Promise<void> 
         }
       }
 
+      if (utente.stato === 'invitato' && newPassword === currentPassword) {
+        return reply.code(400).send({ errore: 'La nuova password deve essere diversa da quella temporanea.' });
+      }
+
       const newHash = hashPassword(newPassword);
       const aggiornato = await prisma.user.update({
         where: { id: utente.id },

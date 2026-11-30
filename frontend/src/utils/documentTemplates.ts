@@ -393,14 +393,14 @@ export const PREBUILT_TEMPLATES: DocumentTemplate[] = [
   },
   {
     id: 'tmpl-avviso-parcella',
-    titolo: 'Avviso di Parcella / Fattura Proforma',
+    titolo: 'Avviso di parcella (modello libero)',
     categoria: 'fiscale',
-    descrizione: 'Modello per emissione avviso di parcella proforma per onorari professionali e spese anticipate.',
+    descrizione: 'Testo libero da verificare. Per una proforma con i dati della fattura usa Scarica proforma nel registro.',
     contenutoHtml: `
 <div style="display: flex; justify-content: space-between; border-bottom: 2px solid #1e3a8a; padding-bottom: 12px; margin-bottom: 20px;">
   <div>
     <h1 style="color: #1e3a8a; font-size: 20px; font-weight: 800; margin: 0 0 4px 0;">AVVISO DI PARCELLA PROFORMA</h1>
-    <p style="font-size: 11px; color: #64748b; margin: 0;">Documento non valido ai fini fiscali — La fattura definitiva sarà emessa all'atto del pagamento (Art. 6 DPR 633/72)</p>
+    <p style="font-size: 11px; color: #64748b; margin: 0;">Documento non fiscale - Modello libero, non collegato al registro fatture.</p>
   </div>
   <div style="text-align: right; font-size: 11px;">
     <strong>Data:</strong> {{data_odierna}}<br/>
@@ -455,12 +455,11 @@ export const PREBUILT_TEMPLATES: DocumentTemplate[] = [
   </div>
   <div style="width: 220px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px; font-size: 12px;">
     <div style="display: flex; justify-content: space-between; margin-bottom: 6px;">
-      <span>Imponibile:</span>
+      <span>Compensi di progetto:</span>
       <strong>{{progetto.importo_totale}}</strong>
     </div>
     <div style="display: flex; justify-content: space-between; border-top: 1px solid #cbd5e1; padding-top: 6px; font-size: 13px; color: #1e3a8a;">
-      <strong>Totale Dovuto:</strong>
-      <strong>{{progetto.importo_totale}}</strong>
+      <strong>Verificare imposte e netto nel registro fatture.</strong>
     </div>
   </div>
 </div>

@@ -11,12 +11,11 @@ import { oggi } from '../../utils/calendarioDate';
 import { fmt } from '../../utils';
 import { Modal } from '../ui/Modal';
 import { useToast } from '../ui/ToastProvider';
+import { residuoRataCentesimi, type RataConImporti } from '../../../../src/domain/stornoIncasso';
 
-export interface RataDaIncassare {
+export interface RataDaIncassare extends RataConImporti {
   id: string;
   numeroRata: number;
-  importoCentesimi: number | null;
-  registrazioniRegistrate?: Array<{ importoIncassatoCentesimi?: number | null }> | null;
   fattura?: { numero?: string | null; contoAccreditoId?: string | null; cliente?: { nome?: string | null } | null } | null;
 }
 
@@ -24,12 +23,6 @@ interface Conto { id: string; nomeConto: string; banca?: string | null; isDefaul
 
 const campo: React.CSSProperties = { width: '100%', padding: '8px 12px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--text)' };
 const etichetta: React.CSSProperties = { fontSize: 12, color: 'var(--muted)', display: 'block', marginBottom: 4 };
-
-/** Quanto resta da incassare della rata: l'importo meno ciò che è già registrato (storni compresi). */
-function residuoCentesimi(rata: RataDaIncassare): number {
-  const incassato = (rata.registrazioniRegistrate ?? []).reduce((tot, r) => tot + (r.importoIncassatoCentesimi ?? 0), 0);
-  return Math.max(0, (rata.importoCentesimi ?? 0) - incassato);
-}
 
 export function RegistraIncassoModal({ rata, onClose, onRegistrato }: {
   rata: RataDaIncassare;
@@ -39,7 +32,7 @@ export function RegistraIncassoModal({ rata, onClose, onRegistrato }: {
 }) {
   const toast = useToast();
   const navigate = useNavigate();
-  const [importo, setImporto] = useState((residuoCentesimi(rata) / 100).toFixed(2));
+  const [importo, setImporto] = useState((residuoRataCentesimi(rata) / 100).toFixed(2));
   const [dataIncasso, setDataIncasso] = useState(oggi());
   const [contoId, setContoId] = useState('');
   const [metodo, setMetodo] = useState('bonifico');

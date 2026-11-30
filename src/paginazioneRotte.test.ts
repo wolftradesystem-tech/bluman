@@ -2,8 +2,8 @@ import Fastify from 'fastify';
 import type { Ruolo } from './util/authorization.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const chiamate = { progetto: [] as any[], fattura: [] as any[], movimento: [] as any[], cliente: [] as any[], audit: [] as any[] };
-const righe = { progetto: [] as any[], fattura: [] as any[], movimento: [] as any[], cliente: [] as any[], audit: [] as any[] };
+const chiamate = { progetto: [] as any[], fattura: [] as any[], scadenza: [] as any[], movimento: [] as any[], cliente: [] as any[], audit: [] as any[] };
+const righe = { progetto: [] as any[], fattura: [] as any[], scadenza: [] as any[], movimento: [] as any[], cliente: [] as any[], audit: [] as any[] };
 
 vi.mock('./util/prismaClient.js', async importOriginal => {
   const reale = await importOriginal<typeof import('./util/prismaClient.js')>();
@@ -39,13 +39,14 @@ vi.mock('./util/prismaClient.js', async importOriginal => {
     aggregate: async (args: any) => {
       chiamate.fattura.push(['aggregate', args]);
       const tipo = args.where.tipoDocumento;
-      const stato = args.where.stato;
-      const valore = tipo === 'nota_credito' ? 1500 : stato === 'incassata' ? 8000 : stato === 'emessa' ? 3500 : 11500;
+      const stato = args.where.AND?.[0]?.stato;
+      const valore = args.where.stato === 'bozza' && (stato === 'incassata' || stato?.not === 'bozza')
+        ? 0 : tipo === 'nota_credito' ? 1500 : stato === 'incassata' ? 8000 : 11500;
       return { _sum: { totaleDocumentoCentesimi: valore } };
     },
   };
   const finto: any = {
-    progetto: modello('progetto'), fattura, movimentoPrimaNota: movimento,
+    progetto: modello('progetto'), fattura, scadenzaIncasso: modello('scadenza'), movimentoPrimaNota: movimento,
     cliente,
     auditLog: { ...modello('audit'), create: async (args: any) => ({ id: 'audit-1', ...args.data }) },
     tenant: { findUnique: async () => null },
@@ -168,6 +169,7 @@ describe('rotte paginate', () => {
   });
 
   it('GET /invoices restituisce meta e inoltra solo un ordinamento consentito', async () => {
+    righe.scadenza.push({ importoCentesimi: 3500, registrazioniRegistrate: [] });
     const server = await serverCon(registraRotteContabilitaRegistro);
     const res = await server.inject({ method: 'GET', url: '/invoices?page=3&limit=2&search=FT-1&sortBy=data&sortOrder=asc' });
     expect(res.json()).toEqual({
@@ -223,6 +225,7 @@ describe('rotte paginate', () => {
     expect(chiamate.fattura.filter(c => c[0] === 'aggregate').every(c => {
       return JSON.stringify(c[1].where.data) === JSON.stringify(atteso);
     })).toBe(true);
+    expect(chiamate.scadenza[0][1].where.fattura.data).toEqual(atteso);
     const no = await server.inject({ method: 'GET', url: '/invoices?page=1&dataA=non-valida' });
     expect(no.statusCode).toBe(400);
     await server.close();
@@ -238,21 +241,47 @@ describe('rotte paginate', () => {
     await server.close();
   });
 
-  it('GET /invoices calcola i KPI aggregati sull intero filtro', async () => {
+  it('GET /invoices non include le bozze di nota di credito nel riepilogo fiscale', async () => {
     const server = await serverCon(registraRotteContabilitaRegistro);
-    const res = await server.inject({ method: 'GET', url: '/invoices?page=1&limit=25&search=Alfa' });
+    const res = await server.inject({ method: 'GET', url: '/invoices?page=1&stato=bozza' });
+    expect(res.statusCode).toBe(200);
+    const noteCredito = chiamate.fattura.find(([azione, args]) => azione === 'aggregate' && args.where.tipoDocumento === 'nota_credito');
+    expect(noteCredito?.[1].where).toMatchObject({ stato: 'bozza', AND: [{ stato: { not: 'bozza' } }] });
+    expect(res.json().riepilogo.totaleNoteCreditoCentesimi).toBe(0);
+    await server.close();
+  });
+
+  it('GET /invoices somma i residui delle rate aperte su tutto il filtro, anche fuori pagina', async () => {
+    righe.scadenza.push({
+      importoCentesimi: 122000,
+      registrazioniRegistrate: [50000, 72000, -50000].map(importoIncassatoCentesimi => ({ importoIncassatoCentesimi })),
+    }, { importoCentesimi: 2500, registrazioniRegistrate: [] });
+    const server = await serverCon(registraRotteContabilitaRegistro);
+    const res = await server.inject({ method: 'GET', url: '/invoices?page=2&limit=1&search=Alfa' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().data).toEqual([]);
     expect(res.json().riepilogo).toEqual({
       totaleEmessoCentesimi: 11500,
       totaleIncassatoCentesimi: 8000,
-      totaleSospesoCentesimi: 3500,
+      totaleSospesoCentesimi: 52500,
       totaleNoteCreditoCentesimi: 1500,
     });
     const aggregati = chiamate.fattura.filter(([metodo]) => metodo === 'aggregate');
-    expect(aggregati).toHaveLength(4);
+    expect(aggregati).toHaveLength(3);
     for (const [, args] of aggregati) {
       expect(args.where.tenantId).toBe(TENANT);
       expect(args.where.OR[0].numero.contains).toBe('Alfa');
     }
+    const [[metodo, args]] = chiamate.scadenza;
+    expect(metodo).toBe('findMany');
+    expect(args.where).toMatchObject({
+      tenantId: TENANT,
+      stato: { notIn: ['incassato', 'stornata'] },
+      fattura: { tenantId: TENANT, AND: [{ stato: 'emessa' }], tipoDocumento: 'fattura' },
+    });
+    expect(args.where.fattura.OR[0].numero.contains).toBe('Alfa');
+    expect(args.skip).toBeUndefined();
+    expect(args.take).toBeUndefined();
     await server.close();
   });
 

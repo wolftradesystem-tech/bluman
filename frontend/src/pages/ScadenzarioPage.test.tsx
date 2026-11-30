@@ -121,6 +121,34 @@ describe('ScadenzarioPage — data e conto dell’incasso (E8)', () => {
   });
 });
 
+describe('ScadenzarioPage — riepilogo incassi', () => {
+  it('somma solo i residui, tenendo conto di incassi parziali e storni', async () => {
+    const scaduta = {
+      ...RATA, stato: 'parziale', importoCentesimi: 122000, dataScadenza: '2000-01-01T00:00:00.000Z',
+      registrazioniRegistrate: [
+        { id: 'inc-1', importoIncassatoCentesimi: 50000 },
+        { id: 'inc-2', importoIncassatoCentesimi: 72000 },
+        { id: 'st-1', importoIncassatoCentesimi: -50000, stornoDiId: 'inc-1' },
+      ],
+    };
+    (fetchScadenzarioIncassiApi as ReturnType<typeof vi.fn>).mockResolvedValue([
+      scaduta,
+      {
+        ...RATA, id: 'sc-2', stato: 'parziale', importoCentesimi: 40000, dataScadenza: '2100-01-01T00:00:00.000Z',
+        registrazioniRegistrate: [{ id: 'inc-3', importoIncassatoCentesimi: 10000 }],
+      },
+      { ...scaduta, id: 'sc-3', stato: 'stornata', importoCentesimi: 90000, registrazioniRegistrate: [] },
+      { ...scaduta, id: 'sc-4', stato: 'incassato', importoCentesimi: 10000, registrazioniRegistrate: [] },
+    ]);
+    render(<ScadenzarioPage />);
+    await screen.findByRole('cell', { name: '€ 1.220' });
+
+    expect(screen.getByText('In Sospeso / Da Incassare').parentElement?.lastElementChild).toHaveTextContent(/€ 800$/);
+    expect(screen.getByText('Rate Scadute (In Ritardo)').parentElement?.lastElementChild).toHaveTextContent(/€ 500$/);
+    expect(screen.getByText('Incassato Saldate').parentElement?.lastElementChild).toHaveTextContent(/€ 100$/);
+  });
+});
+
 describe('ScadenzarioPage — storno di un incasso', () => {
   const INCASSO = { id: 'inc-1', importoIncassatoCentesimi: 48800, dataIncasso: '2026-11-20T00:00:00.000Z', metodoPagamento: 'bonifico', stornoDiId: null };
   const SALDATA = { ...RATA, stato: 'incassato', registrazioniRegistrate: [INCASSO] };

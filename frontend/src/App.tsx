@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Outlet, useNavigate, Navigate } from 'react-router-dom';
 import { AppLayout } from './components/layout/AppLayout';
+import { MustChangePasswordModal } from './components/MustChangePasswordModal';
 import { Dashboard }    from './pages/Dashboard';
 import { Projects }     from './pages/Projects';
 import { ProjectDetail } from './pages/ProjectDetail';
@@ -61,7 +62,10 @@ function ProtectedModule({ user, moduleKey, element }: { user: any; moduleKey: s
   return element;
 }
 
-function MainLayoutWrapper({ user, onLogout }: { user: any; onLogout: () => void }) {
+function MainLayoutWrapper({ user, onLogout, onPasswordChanged }: { user: any; onLogout: () => void; onPasswordChanged: (jwtToken: string) => void }) {
+  if (user?.mustChangePassword || user?.stato === 'invitato') {
+    return <MustChangePasswordModal user={user} onSuccess={onPasswordChanged} />;
+  }
   // Prima arrivava dallo store mock PROJECTS (ora rimosso): il conteggio degli avvisi
   // partirà dalle scadenze reali quando la campanella sarà collegata al database.
   const alertCount = 0;
@@ -167,7 +171,11 @@ function AppContent() {
 
       {/* Authenticated routes or fallback to login */}
       {isAuthenticated ? (
-        <Route element={<MainLayoutWrapper user={currentUser} onLogout={handleLogout} />}>
+        <Route element={<MainLayoutWrapper
+          user={currentUser}
+          onLogout={handleLogout}
+          onPasswordChanged={(jwtToken) => handleLoginSuccess({ ...currentUser, mustChangePassword: false, stato: 'attivo' }, jwtToken)}
+        />}>
           <Route path="/"              element={<Dashboard />} />
           <Route path="/projects"      element={<ProtectedModule user={currentUser} moduleKey="projects" element={<Projects />} />} />
           <Route path="/projects/:id"  element={<ProtectedModule user={currentUser} moduleKey="projects" element={<ProjectDetail />} />} />

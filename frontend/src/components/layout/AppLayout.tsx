@@ -10,7 +10,6 @@ import { Sidebar } from './Sidebar';
 import { GlobalSearch } from './GlobalSearch';
 import { NotificationModal, type NotificationItem } from '../NotificationModal';
 import { UserProfileModal } from '../UserProfileModal';
-import { MustChangePasswordModal } from '../MustChangePasswordModal';
 import { AnagraficaStudioModal } from '../AnagraficaStudioModal';
 import { useAnagraficaStudio } from '../../hooks/useAnagraficaStudio';
 import { fetchNotificheApi, markNotificheReadApi, apriStreamNotifiche, fetchAdminTenantsApi, type NotificaStreamEvent } from '../../api/client';
@@ -203,13 +202,10 @@ export function AppLayout({ children, alertCount: _alertCount = 0, user, onLogou
    *
    * Chi la vede: solo l'**admin dello studio** — `PATCH /tenant/info` rifiuta gli altri ruoli,
    * quindi mostrarla a un collaboratore sarebbe una guida su campi che non può scrivere.
-   * Non compare finché `mustChangePassword` è vero: prima la password temporanea, poi il resto —
-   * due modali sovrapposti al primo accesso sono un modo di non far leggere né l'uno né l'altro.
-   * E non compare se non si è potuto **leggere** l'anagrafica (`letto`): «non ho potuto guardare»
+   * Non compare se non si è potuto **leggere** l'anagrafica (`letto`): «non ho potuto guardare»
    * non è «manca qualcosa», e dirglielo sarebbe affermare ciò che non si sa.
    */
   const mostraGuidaAnagrafica = isAdminStudio()
-    && !(currentUser?.mustChangePassword || currentUser?.stato === 'invitato')
     && !guidaAnagraficaArchiviata;
   const anagraficaStudio = useAnagraficaStudio({ abilitato: mostraGuidaAnagrafica });
 
@@ -407,16 +403,6 @@ export function AppLayout({ children, alertCount: _alertCount = 0, user, onLogou
             user={currentUser}
             onClose={() => setProfileModalOpen(false)}
             onUserUpdated={(updated) => setCurrentUser(updated)}
-          />
-        )}
-
-        {/* 🔒 Modale Obbligatorio di Cambio Password al Primo Accesso (§23, §27) */}
-        {(currentUser?.mustChangePassword || currentUser?.stato === 'invitato') && (
-          <MustChangePasswordModal
-            user={currentUser}
-            onSuccess={() => {
-              setCurrentUser((prev: any) => prev ? { ...prev, mustChangePassword: false, stato: 'attivo' } : null);
-            }}
           />
         )}
 

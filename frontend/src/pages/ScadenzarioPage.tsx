@@ -4,7 +4,7 @@ import { fmt } from '../utils';
 import { InviaSollecitoModal } from '../components/solleciti/InviaSollecitoModal';
 import { RegistraIncassoModal } from '../components/contabilita/RegistraIncassoModal';
 import { StornaIncassoModal } from '../components/contabilita/StornaIncassoModal';
-import { incassiStornabili } from '../../../src/domain/stornoIncasso';
+import { incassiStornabili, residuoRataCentesimi } from '../../../src/domain/stornoIncasso';
 import { useToast } from '../components/ui/ToastProvider';
 import { FiltroPeriodo } from '../components/ui/FiltroPeriodo';
 import { usePeriodo } from '../context/PeriodoContext';
@@ -55,13 +55,14 @@ export function ScadenzarioPage() {
     loadData();
   }, [dataDa, dataA]);
 
-  const totalSospeso = scadenze
-    .filter((s) => s.stato !== 'incassato' && s.stato !== 'stornata')
-    .reduce((a, b) => a + (b.importoCentesimi || 0), 0);
-
-  const totalScaduto = scadenze
-    .filter((s) => s.stato !== 'incassato' && s.stato !== 'stornata' && new Date(s.dataScadenza) < new Date())
-    .reduce((a, b) => a + (b.importoCentesimi || 0), 0);
+  const adesso = new Date();
+  const { totalSospeso, totalScaduto } = scadenze.reduce((totali, rata) => {
+    if (rata.stato === 'incassato' || rata.stato === 'stornata') return totali;
+    const residuo = residuoRataCentesimi(rata);
+    totali.totalSospeso += residuo;
+    if (new Date(rata.dataScadenza) < adesso) totali.totalScaduto += residuo;
+    return totali;
+  }, { totalSospeso: 0, totalScaduto: 0 });
 
   const totalIncassato = scadenze
     .filter((s) => s.stato === 'incassato')
@@ -171,7 +172,7 @@ export function ScadenzarioPage() {
               ) : (
                 filteredScadenze.map((s) => {
                   const isStornata = s.stato === 'stornata';
-                  const isScaduta = s.stato !== 'incassato' && !isStornata && new Date(s.dataScadenza) < new Date();
+                  const isScaduta = s.stato !== 'incassato' && !isStornata && new Date(s.dataScadenza) < adesso;
                   const isIncassata = s.stato === 'incassato';
                   const clNome = s.fattura?.cliente?.nome || s.fattura?.progetto?.cliente?.nome || 'Cliente';
 
