@@ -91,8 +91,9 @@ describe('MustChangePasswordModal — esito della chiamata API', () => {
     vi.clearAllMocks();
   });
 
-  it('con campi validi chiama l\'API e invoca onSuccess', async () => {
-    mockCambia.mockResolvedValue({ ok: true });
+  it('con campi validi avvia la nuova sessione restituita dall\'API', async () => {
+    const token = 'token-sessione-di-prova';
+    mockCambia.mockResolvedValueOnce({ ok: true, token });
     const onSuccess = vi.fn();
     render(<MustChangePasswordModal user={UTENTE} onSuccess={onSuccess} />);
 
@@ -102,7 +103,20 @@ describe('MustChangePasswordModal — esito della chiamata API', () => {
     await waitFor(() => {
       expect(mockCambia).toHaveBeenCalledWith('Temporanea123!', 'PasswordNuova123!');
       expect(onSuccess).toHaveBeenCalledTimes(1);
+      expect(onSuccess).toHaveBeenCalledWith(token);
     });
+  });
+
+  it('non sblocca l\'app se il server non restituisce il nuovo token', async () => {
+    mockCambia.mockResolvedValueOnce({ ok: true });
+    const onSuccess = vi.fn();
+    render(<MustChangePasswordModal user={UTENTE} onSuccess={onSuccess} />);
+
+    compilaCampi('Temporanea123!', 'PasswordNuova123!', 'PasswordNuova123!');
+    invia();
+
+    expect(await screen.findByText(/non ha confermato la nuova sessione/i)).toBeInTheDocument();
+    expect(onSuccess).not.toHaveBeenCalled();
   });
 
   it('un errore dell\'API mostra il messaggio e NON sblocca l\'app', async () => {
