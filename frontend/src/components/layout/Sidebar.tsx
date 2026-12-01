@@ -40,6 +40,7 @@ const NAV: VoceMenu[] = [
   { path: '/modelli',    moduleKey: 'documents',   label: 'Cartella Modelli',       icon: '🗂', area: 'documenti' },
   // §37 — stessa chiave RBAC di Document Studio: chi vede i documenti vede l'archivio.
   { path: '/archivio',   moduleKey: 'documents',   label: 'Archivio documentale',   icon: '📂', area: 'documenti' },
+  { path: '/ai',         moduleKey: 'documents',   label: 'AI Studio',              icon: '✦',  area: 'documenti' },
   { path: '/reports',    moduleKey: 'reports',     label: 'Report',                 icon: '📈', area: 'studio' },
   { path: '/library',    moduleKey: 'library',     label: 'Libreria moduli',        icon: '📚', area: 'studio' },
   { path: '/audit',      moduleKey: 'audit',       label: 'Log Audit',              icon: '📋', area: 'studio' },

@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
+import { fetchAiRunApi } from '../api/ai';
+import { aiTaskLabel, formatAiDraftHtml } from '../components/ai/aiPresentation';
 import { fetchClienti, fetchProgetti, fetchProgettoDettaglio, fetchTenantInfoApi, salvaDocumentoApi } from '../api/client';
 import { getFormattedLogoUrl } from '../utils';
 import { downloadRealPdf, downloadRealWordDoc } from '../utils/pdfGenerator';
@@ -36,6 +38,7 @@ export function DocumentEditorPage() {
 
   const queryProjId = searchParams.get('projId') || '';
   const queryDocId = searchParams.get('docId') || '';
+  const queryAiRunId = queryDocId ? '' : searchParams.get('aiRunId') || '';
   const queryTmplId = searchParams.get('tmplId') || 'tmpl-engagement';
 
   // §41 — L'elenco dei modelli arriva dalla cartella dello studio (database), non più da
@@ -83,7 +86,7 @@ export function DocumentEditorPage() {
   const [caricandoMicrovoci, setCaricandoMicrovoci] = useState(false);
 
   const initialTmpl = templatesList.find(t => t.id === queryTmplId) || templatesList[0] || PREBUILT_TEMPLATES[0];
-  const [titoloDocumento, setTitoloDocumento] = useState(initialTmpl.titolo);
+  const [titoloDocumento, setTitoloDocumento] = useState(queryAiRunId ? 'Bozza AI' : initialTmpl.titolo);
   const [categoria, setCategoria] = useState<string>(initialTmpl.categoria);
   const [tagDisplayMode, setTagDisplayMode] = useState<'highlight' | 'plain' | 'raw'>('highlight');
   /**
@@ -124,7 +127,7 @@ export function DocumentEditorPage() {
 
   const editorRef = useRef<HTMLDivElement>(null);
   const fileImportRef = useRef<HTMLInputElement>(null);
-  const rawTemplateRef = useRef<string>(initialTmpl.contenutoHtml);
+  const rawTemplateRef = useRef<string>(queryAiRunId ? '' : initialTmpl.contenutoHtml);
   /**
    * §41 — Quale modello sta effettivamente nell'editor.
    *
@@ -284,6 +287,26 @@ export function DocumentEditorPage() {
     };
     loadInitialData();
   }, [queryDocId, queryProjId]);
+
+  useEffect(() => {
+    if (!queryAiRunId) return;
+    let current = true;
+    fetchAiRunApi(queryAiRunId).then((run) => {
+      if (!current) return;
+      if (run.status !== 'APPROVED' || !run.output?.trim() || !queryProjId || run.projectId !== queryProjId) {
+        setFeedback('La bozza approvata non è disponibile per questa pratica.');
+        return;
+      }
+      const title = aiTaskLabel(run.taskType);
+      setTitoloDocumento(run.progetto ? `${title} — ${run.progetto.nome}` : title);
+      setCategoria(run.taskType === 'STRUCTURE_ANALYSIS' ? 'societario' : 'engagement');
+      rawTemplateRef.current = sanitizzaHtmlDocumento(formatAiDraftHtml(run.output));
+      if (editorRef.current) editorRef.current.innerHTML = rawTemplateRef.current;
+    }).catch((err: unknown) => {
+      if (current) setFeedback(err instanceof Error ? err.message : 'Impossibile aprire la bozza AI.');
+    });
+    return () => { current = false; };
+  }, [queryAiRunId, queryProjId]);
 
   const activeCliente = clienti.find(c => c.id === selectedClienteId) || (clienti.length > 0 ? clienti[0] : null);
   const activeProgetto: any = progetti.find((p: any) => String(p.id) === String(selectedProgettoId)) || (progetti.length > 0 ? progetti[0] : null);
@@ -460,7 +483,7 @@ export function DocumentEditorPage() {
    * ha già scelto o modificato qualcosa, la sua scelta non viene sovrascritta.
    */
   useEffect(() => {
-    if (queryDocId) return; // si sta aprendo un documento salvato, non un modello
+    if (queryDocId || queryAiRunId) return;
     if (modelloDaUrlApplicato.current) return;
     if (!cartella.letto) return;
     if (modelloCaricatoRef.current === queryTmplId) {
@@ -471,7 +494,7 @@ export function DocumentEditorPage() {
     if (!chiesto) return;
     modelloDaUrlApplicato.current = true;
     handleSelectTemplate(chiesto);
-  }, [cartella.letto, templatesList, queryTmplId, queryDocId]);
+  }, [cartella.letto, templatesList, queryTmplId, queryDocId, queryAiRunId]);
 
   // Creazione Nuovo Modello Master da Zero
   const handleCreateCustomMaster = async (e: React.FormEvent) => {

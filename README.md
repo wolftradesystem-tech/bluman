@@ -211,6 +211,25 @@ npx tsx src/index.ts       # Server in ascolto su http://127.0.0.1:3000
 cd frontend && npm run dev # Dev Server in ascolto su http://localhost:5173
 ```
 
+### AI Studio in locale
+
+Imposta `DATABASE_URL`, `DIRECT_URL` e `ADMIN_DATABASE_URL` sul PostgreSQL locale
+prima di applicare le migrazioni e avviare l'API. Con Ollama in esecuzione sul PC,
+imposta `OLLAMA_ENABLED=true` e `OLLAMA_MODEL` sul nome di un modello installato.
+Con uno studio demo già creato, `npx tsx src/modules/ai/seeds/seedAiDefaults.ts`
+carica i prompt e le policy iniziali dello studio predefinito.
+In **AI Studio → Policy e prompt** imposta Ollama come provider per la prova.
+Da **Analisi societaria** puoi scegliere un prompt suggerito, modificarlo e
+aggiungere la sintesi di una preanalisi. La bozza riporta alternative, motivi
+della raccomandazione e riferimenti da verificare.
+La console apre in Document Studio la versione approvata, riletta dal database.
+
+Per usare Claude con i dati della pratica, l’amministratore salva la chiave
+Anthropic dello studio in **Impostazioni → Intelligenza artificiale** e abilita
+Claude nella policy della bozza. Il backend cifra la chiave e usa Rizzo‑PII per
+preparare i messaggi. AI Studio mostra l’anteprima pseudonimizzata e chiede
+conferma prima dell’invio. [Configurazione](ISTRUZIONI_INSTALLAZIONE.md#claude-e-rizzo-pii-per-ai-studio)
+
 ---
 
 ## 🔑 Accesso & Gerarchia dei Ruoli

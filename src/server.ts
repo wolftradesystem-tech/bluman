@@ -121,6 +121,8 @@ import { registraRotteCalendario } from './routes/calendario.js';
 import { registraSwagger } from './plugins/swagger.js';
 // Voce 6.2 — error tracking. No-op senza SENTRY_DSN: attivarlo è una variabile d'ambiente.
 import { registraSentry } from './plugins/sentry.js';
+// AI Layer (Fasi 0–1): Gateway, AiRun, Prompts, Approvals e Routing Policy
+import { registraRotteAi } from './modules/ai/ai.routes.js';
 
 const isTestEnv = process.env.NODE_ENV === 'test';
 const isProdEnv = process.env.NODE_ENV === 'production';
@@ -142,6 +144,7 @@ export function ottieniConfigurazioneLogger() {
       '*.codiceOtp',
       '*.waAccessToken',
       '*.smtpPass',
+      '*.apiKey',
       '*.secret',
     ],
     serializers: {
@@ -874,6 +877,10 @@ export function buildServer(app: AppPort): FastifyInstance {
 
   // ── §3.5 — PREPARAZIONE INVIO MANUALE SDI ─────────────────────────
   // Rotte estratte in src/routes/contabilita.ts, registrata nella sezione contabilità.
+
+  // ── AI LAYER (Fasi 0–1) ───────────────────────────────────────────
+  // Gateway, AiRun, Prompt library, Routing policy e Approvals
+  if (process.env.AI_ENABLED !== 'false') await registraRotteAi(server);
   });
 
   return server;

@@ -26,6 +26,7 @@ import { ArchivioDocumentiPage } from './pages/ArchivioDocumentiPage';
 import { CartellaModelliPage } from './pages/CartellaModelliPage';
 import { ReportsPage } from './pages/ReportsPage';
 import { TimesheetPage } from './pages/TimesheetPage';
+import { AiConsolePage } from './pages/AiConsolePage';
 // Il manuale in-app: legge le schede di `docs/manuale/` dal backend.
 import { AiutoPage } from './pages/AiutoPage';
 import { NoteBetaPage } from './pages/NoteBetaPage';
@@ -200,6 +201,14 @@ function AppContent() {
           {/* §41 — la cartella dei modelli dello studio: stessa materia di Document Studio, quindi
               stessa chiave RBAC `documents`. È da qui che Document Studio pesca i modelli. */}
           <Route path="/modelli"       element={<ProtectedModule user={currentUser} moduleKey="documents" element={<CartellaModelliPage />} />} />
+          <Route path="/ai" element={
+            <ProtectedModule user={currentUser} moduleKey="documents" element={
+              <AiConsolePage
+                canWrite={getUserPermission(currentUser, 'documents') === 'write'}
+                canManage={['advisor', 'super_admin'].includes(currentUser?.ruolo) && getUserPermission(currentUser, 'documents') === 'write'}
+              />
+            } />
+          } />
           <Route path="/audit"         element={<ProtectedModule user={currentUser} moduleKey="audit" element={<AuditLogPage />} />} />
           <Route path="/reports"       element={<ProtectedModule user={currentUser} moduleKey="reports" element={<ReportsPage />} />} />
           <Route path="/timesheet"     element={<ProtectedModule user={currentUser} moduleKey="timesheet" element={<TimesheetPage />} />} />

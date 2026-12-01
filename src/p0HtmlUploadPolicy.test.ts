@@ -21,6 +21,7 @@ const codice = (relativo: string) => fs.readFileSync(path.join(root, relativo), 
  * backend **già sanitizzato**, e il confine della fiducia è là.
  */
 const SINK_HTML_AMMESSI = [
+  'frontend/src/components/ai/AiRunReview.tsx',
   'frontend/src/components/projectDetail/DocumentiTab.tsx',
   'frontend/src/components/portal/TabProposta.tsx',
   'frontend/src/pages/AiutoPage.tsx',
@@ -66,11 +67,13 @@ describe('policy P0 HTML e download', () => {
   it('applica la difesa frontend ai sink e non incorpora file in iframe', () => {
     const tab = codice('frontend/src/components/projectDetail/DocumentiTab.tsx');
     const editor = codice('frontend/src/pages/DocumentEditorPage.tsx');
+    const revisioneAi = codice('frontend/src/components/ai/AiRunReview.tsx');
     expect(tab).toContain('scomponiDocumento(sanitizzaHtmlDocumento(selectedPreviewDoc.contenutoHtml))');
     expect(tab).not.toContain('<iframe');
     expect(editor).toContain('const htmlSicuro = sanitizzaHtmlDocumento(htmlContent)');
     expect(editor).not.toContain('<iframe');
     expect(editor).not.toContain('readAsDataURL(file)');
+    expect(revisioneAi).toContain('__html: sanitizzaHtmlDocumento(formatAiDraftHtml(');
   });
 
   it('i sink HTML del frontend sono esattamente quelli dichiarati', () => {

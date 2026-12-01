@@ -182,6 +182,12 @@ export function verificaCodiceOtp(codice: string, clienteId: string, hashAtteso:
   return crypto.timingSafeEqual(calcolato, atteso);
 }
 
+/** Lega la conferma ai messaggi mascherati e al contesto della richiesta AI. */
+export function firmaAnteprimaAi(context: readonly unknown[]): string {
+  return crypto.createHmac('sha256', JWT_SEGRETI[0]!)
+    .update(`ai-preview:${JSON.stringify(context)}`).digest('hex');
+}
+
 // ─── Firma dei download (§Sicurezza) ─────────────────────────────────────────────
 // `GET /uploads/:filename` non può pretendere l'header Authorization: quegli URL finiscono
 // in `<img src>` — il logo dello studio nella sidebar, nelle fatture, dentro l'HTML delle

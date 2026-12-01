@@ -55,6 +55,34 @@ npm run dev
 ```
 *Apri il browser su: `http://localhost:5173`*
 
+Per collaudare **AI Studio**, prepara un database locale con dati demo e
+imposta esplicitamente i tre URL PostgreSQL prima dell'avvio. Per il modello
+usa l'endpoint locale e le variabili Ollama in [`.env.example`](.env.example).
+Per provare l’analisi societaria seleziona **Confronto tra Paesi**, personalizza la
+richiesta con due Paesi e genera una bozza da una pratica demo.
+Il collaudo su CPU usa `qwen3.5:4b` con `OLLAMA_DISABLE_THINKING=true`.
+
+#### Claude e Rizzo-PII per AI Studio
+
+1. Avvia Rizzo‑PII come servizio separato sulla stessa macchina dell’API BluMan.
+   Il connettore usa `POST /analyze` e `GET /health` dell’app 2.2.0. Per inferenza
+   CPU imposta `PII_BACKEND=onnx` e `PII_MODEL_DIR` sulla cartella del modello v1.5.0.
+   [Avvio di Rizzo‑PII](https://github.com/Rizzo-AI-Academy/rizzo-pii/blob/2f3fc39/README.md#run-the-web-app-from-source)
+2. Imposta `RIZZO_PII_BASE_URL=http://127.0.0.1:5005` nell’ambiente del backend
+   e riavvialo. Il connettore accetta indirizzi loopback e analizza fino a 24.000
+   caratteri per messaggio. Il dizionario di ripristino vive in memoria durante
+   la preparazione della richiesta e la generazione.
+3. Imposta `AI_CREDENTIALS_ENCRYPTION_KEY` nell’ambiente del backend con un
+   segreto casuale di almeno 32 caratteri e riavvia il servizio. Conserva lo stesso
+   segreto tra i riavvii e sulle repliche del backend per rileggere le chiavi salvate.
+4. In **Impostazioni → Intelligenza artificiale** salva la chiave API Anthropic
+   dello studio. Puoi indicare un modello disponibile per l’account o lasciare il
+   campo vuoto per usare `AI_DEFAULT_MODEL`. Abilita Claude nella policy della
+   bozza e genera da una pratica demo. Verifica entrambi i messaggi nell’anteprima
+   prima di scegliere **Invia a Claude**.
+
+### Portale cliente
+
 Per accedere al **Portale Cliente Passwordless** serve un Magic Link vero: l'indirizzo
 `?magic_token=client_demo` non funziona più, ed è la correzione — quella stringa apriva una
 sessione valida perché `POST /auth/magic-login` accettava qualunque valore che iniziasse per

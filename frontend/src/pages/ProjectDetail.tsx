@@ -18,6 +18,8 @@ import { CalendarioProgettoTab } from '../components/projectDetail/CalendarioPro
 import { HeaderProgetto } from '../components/projectDetail/HeaderProgetto';
 import { ScontoProgettoModal } from '../components/projectDetail/ScontoProgettoModal';
 import { ModalAccessiProgetto } from '../components/projectDetail/ModalAccessiProgetto';
+import { AiAssistantModal } from '../components/ai/AiAssistantModal';
+import { getUserPermission } from '../utils/rbac';
 import { fetchProgettoDettaglio, assegnaAccessoProgettoApi, salvaProgettoDettaglioApi, archiviaProgettoApi, eliminaProgettoApi, eliminaModuloApi, ricalcolaProgettoApi, creaPreventivoEAccettaApi } from '../api/client';
 import { useTeamMembers } from '../hooks/useTeamMembers';
 import { getCurrentTenantId, getTenantStorageKey, BLUECODE_TENANT_ID } from '../utils/tenant';
@@ -86,6 +88,7 @@ export function ProjectDetail() {
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
   const [procV, setProcV] = useState<{ mid: number; vidx: number } | null>(null);
   const [accessiModalOpen, setAccessiModalOpen] = useState(false);
+  const [aiModalOpen, setAiModalOpen] = useState(false);
   const { team: teamList } = useTeamMembers();
   const [selectedUser, setSelectedUser] = useState('');
   // §Blocco 7 (fix) — la selezione viaggia sull'id reale del membro (dbId),
@@ -137,14 +140,15 @@ export function ProjectDetail() {
    * autorizza per conto proprio e RLS confina la scrittura al tenant. Senza `bluman_user` in
    * sessione non si assume nessun ruolo: il pulsante non compare.
    */
-  const ruoloSessione: string = (() => {
+  const utenteSessione = (() => {
     try {
       const raw = localStorage.getItem('bluman_user');
-      return raw ? (JSON.parse(raw).ruolo || '') : '';
+      return raw ? JSON.parse(raw) : null;
     } catch {
-      return '';
+      return null;
     }
   })();
+  const ruoloSessione = utenteSessione?.ruolo;
   const puoRicalcolare = ruoloSessione === 'super_admin' || ruoloSessione === 'advisor';
 
   /**
@@ -895,6 +899,7 @@ export function ProjectDetail() {
         onRicalcola={handleRicalcolaAvanzamento}
         onArchivia={handleArchiviaRipristina}
         onElimina={() => setDeleteModalOpen(true)}
+        onApriAi={rawDbProject?.id && getUserPermission(utenteSessione, 'documents') === 'write' ? () => setAiModalOpen(true) : undefined}
       />
 
       {scontoAperto && rawDbProject?.id && (
@@ -1046,6 +1051,17 @@ export function ProjectDetail() {
           idMembro={idMembro}
           onChiudi={() => setAccessiModalOpen(false)}
           onAssegna={handleAssegnaAccessoProgetto}
+        />
+      )}
+
+      {/* Modal AI Layer */}
+      {aiModalOpen && rawDbProject?.id && (
+        <AiAssistantModal
+          projectId={String(rawDbProject.id)}
+          projectTitle={project.n}
+          clientName={project.cl}
+          canGenerateLetter={Boolean(rawDbProject.moduli?.length)}
+          onClose={() => setAiModalOpen(false)}
         />
       )}
 

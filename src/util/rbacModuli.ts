@@ -105,6 +105,7 @@ const ROTTE_MODULO: ReadonlyArray<readonly [prefisso: string, modulo: ModuloChia
   // NB: il portale cliente (/portal/documenti) NON è qui (ruolo cliente, gestito a parte).
   ['/documenti-template', 'documents'],
   ['/documenti', 'documents'],
+  ['/ai', 'documents'],
   // Libreria: catalogo articoli e moduli template (gestione). GET resta consentito con read; le
   // reference-data condivise (giurisdizioni) restano fuori dalla mappa per non rompere il wizard.
   ['/moduli-template', 'library'],

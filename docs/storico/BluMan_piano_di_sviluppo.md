@@ -21,6 +21,17 @@
 
 ## 🎯 Stato di Avanzamento Fasi (Aggiornato)
 
+Il collaudo di **AI Studio** usa PostgreSQL e Ollama locali. La console consente
+di generare una bozza dalla pratica, revisionarla e riaprire la versione
+approvata in Document Studio. Per i trasferimenti societari l’operatore può
+partire da un prompt di confronto, fattibilità o pianificazione e aggiungere la
+sintesi del colloquio.
+
+Ogni studio configura la propria chiave Claude da **Impostazioni → Intelligenza
+artificiale**. Rizzo‑PII controlla i messaggi delle bozze di lettera d’incarico e
+analisi societaria. L’operatore li rivede in anteprima pseudonimizzata prima di
+confermare l’invio. [Lavori aperti](PIANO_DI_MIGLIORAMENTO.md#1bis-lavori-aperti--scaletta-al-03102026-voci-4-e-5-chiuse-il-09102026-voce-8-bis-e-lapplicazione-della-8-chiusa-il-10102026-registro-dal-17092026)
+
 ### FASE 0 — Setup e Fondamenta Progetto
 - [x] Repository Git locale e remoto GitHub (`mariobros1987/bluman`).
 - [x] Backend Fastify + TypeScript + Prisma ORM.

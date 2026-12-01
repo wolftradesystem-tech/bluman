@@ -53,6 +53,12 @@
 
 ## 1bis. Lavori aperti — scaletta al 03/10/2026, voci 4 e 5 chiuse il 09/10/2026, voce 8-bis (e l'applicazione della 8) chiusa il 10/10/2026, registro dal 17/09/2026
 
+**AI Studio e Rizzo‑PII.** Collegare gli allegati della pratica rispettando
+i permessi sui documenti, estrarre il testo e le pagine delle scansioni con OCR
+locale e citare i passaggi. Collegare la consultazione delle fonti normative
+ufficiali. L’analisi societaria offre già prompt modificabili per il trasferimento
+transfrontaliero e può usare la sintesi della preanalisi inserita dall’operatore.
+
 > Questa sezione è il posto dove si scrive cosa **manca**, perché il grafo (`graphify-out/`) è
 > generato e non può ospitarlo. Va tenuta corta e cancellata man mano che le voci si chiudono.
 

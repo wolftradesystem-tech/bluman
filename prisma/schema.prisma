@@ -154,6 +154,10 @@ model Tenant {
   collegamentiChat    CollegamentoChatProgetto[]
   /// Credenziali dei servizi esterni (visura, screening PEP, marca temporale TSA).
   credenzialiServiziEsterni CredenzialeServizioEsterno[]
+  promptTemplates           PromptTemplate[]
+  aiRuns                    AiRun[]
+  aiRoutingPolicies         AiRoutingPolicy[]
+  aiApproverGrants          AiApproverGrant[]
 
   @@map("tenant")
   noteBeta             NotaBeta[]
@@ -213,6 +217,7 @@ model User {
   /// Storia dei periodi in cui questa persona ha lavorato per lo studio: uno solo aperto
   /// (`al` nullo) quando è in forza, uno chiuso per ogni stagione conclusa.
   periodiCollaborazione PeriodoCollaborazione[]
+  aiApproverGrants      AiApproverGrant[]
 
   @@map("user")
 }
@@ -562,6 +567,7 @@ model Progetto {
   richiesteAddendum   RichiestaAddendum[]
   oreTimesheet        OraTimesheet[]
   collegamentiChat    CollegamentoChatProgetto[]
+  aiRuns              AiRun[]
 
   @@index([tenantId, clienteId])
   // Indici performance (migrazione 20260912150000_indici_performance):
@@ -2855,3 +2861,102 @@ model SegnalazioneFiau {
   @@index([tenantId, fascicoloId])
   @@map("segnalazione_fiau")
 }
+
+// ─────────────────────────────────────────────────────────────────
+// AI LAYER (Fasi 0–1) — §AI Spec v2.3
+// ─────────────────────────────────────────────────────────────────
+
+model PromptTemplate {
+  id                 String   @id @default(cuid())
+  tenantId           String?  @map("tenant_id") // null = template di sistema
+  tenant             Tenant?  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  taskType           String   @map("task_type") // es. "ENGAGEMENT_LETTER", "STRUCTURE_ANALYSIS"
+  version            Int
+  status             String   // DRAFT | ACTIVE | ARCHIVED
+  systemPrompt       String   @map("system_prompt")
+  userPromptTemplate String   @map("user_prompt_template")
+  outputSchema       Json?    @map("output_schema") // struttura attesa dell'output
+  maxSensitivity     String   @map("max_sensitivity") // L0..L3
+  createdAt          DateTime @default(now()) @map("created_at")
+  createdById        String   @map("created_by_id")
+
+  aiRuns             AiRun[]
+
+  @@unique([tenantId, taskType, version])
+  @@index([tenantId, taskType, status])
+  @@map("prompt_template")
+}
+
+model AiRun {
+  id               String         @id @default(cuid())
+  tenantId         String         @map("tenant_id")
+  tenant           Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  projectId        String?        @map("project_id")
+  progetto         Progetto?      @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  taskType         String         @map("task_type")
+  promptTemplateId String?         @map("prompt_template_id")
+  promptTemplate   PromptTemplate? @relation(fields: [promptTemplateId], references: [id], onDelete: Restrict)
+  provider         String         // claude | local
+  modelName        String         @map("model_name")
+  sensitivity      String         // L0..L3
+  pseudonymized    Boolean        @default(false)
+  inputRef         Json           @map("input_ref") // riferimenti ai dati usati (id, non contenuti sensibili)
+  inputHash        String         @map("input_hash")
+  output           String?
+  sources          Json?          // fonti citate con data
+  status           String         // QUEUED | RUNNING | AWAITING_APPROVAL | APPROVED | REJECTED | FAILED | BLOCKED
+  blockedReason    String?        @map("blocked_reason")
+  tokensIn         Int?           @map("tokens_in")
+  tokensOut        Int?           @map("tokens_out")
+  requestedById    String         @map("requested_by_id")
+  createdAt        DateTime       @default(now()) @map("created_at")
+  finishedAt       DateTime?      @map("finished_at")
+
+  approval         AiApproval?
+
+  @@index([tenantId, projectId, createdAt])
+  @@index([status])
+  @@map("ai_run")
+}
+
+model AiApproval {
+  id          String   @id @default(cuid())
+  aiRunId     String   @unique @map("ai_run_id")
+  aiRun       AiRun    @relation(fields: [aiRunId], references: [id], onDelete: Cascade)
+  decidedById String   @map("decided_by_id")
+  decision    String   // APPROVED | REJECTED | EDITED
+  finalText   String?  @map("final_text") // testo dopo le modifiche umane
+  comment     String?
+  decidedAt   DateTime @default(now()) @map("decided_at")
+
+  @@map("ai_approval")
+}
+
+model AiRoutingPolicy {
+  id               String   @id @default(cuid())
+  tenantId         String   @map("tenant_id")
+  tenant           Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  taskType         String   @map("task_type")
+  allowedProviders Json     @map("allowed_providers") // es. ["claude"] oppure ["local"]
+  maxSensitivity   String   @map("max_sensitivity")
+  requireApproval  Boolean  @default(true) @map("require_approval")
+
+  @@unique([tenantId, taskType])
+  @@map("ai_routing_policy")
+}
+
+model AiApproverGrant {
+  id          String   @id @default(cuid())
+  tenantId    String   @map("tenant_id")
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  userId      String   @map("user_id")
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  taskType    String?  @map("task_type") // null = autorizzato per tutti i task AI; altrimenti tipo specifico
+  grantedById String   @map("granted_by_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@unique([tenantId, userId, taskType])
+  @@index([tenantId, userId])
+  @@map("ai_approver_grant")
+}
+

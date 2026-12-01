@@ -18,6 +18,20 @@ Word (WYSIWYG, foglio A4, export PDF) con i **Smart Tags** ERP.
 - **Nome file leggibile**: a video il nome è ripulito (niente prefisso tenant/timestamp né token).
 
 ## 📐 Calcoli & logica
+
+Da una pratica puoi generare una lettera d’incarico o un’analisi societaria con
+AI Studio. In **Analisi societaria → Prompt suggerito** scegli il confronto tra
+Paesi, la fattibilità nel Paese scelto o il piano operativo per il cliente.
+Personalizza la **Richiesta per l’IA** e, se l’hai raccolta, incolla una sintesi
+del colloquio nel campo **Preanalisi**. Durante la revisione controlla le fonti
+e i punti contrassegnati come **DA VERIFICARE**.
+
+L’amministratore può abilitare Claude dalla policy e salvare la chiave
+dello studio in **Impostazioni → Intelligenza artificiale**. Quando la policy
+sceglie Claude, controlla i messaggi preparati da Rizzo‑PII e scegli **Invia a
+Claude**. Da **Revisione bozza** puoi leggere, correggere e approvare il risultato
+per aprirlo in Document Studio.
+
 - **Documenti firmati immutabili**: non si eliminano mai (409 anche per admin) — si **archiviano**
   (`isArchiviato`); PATCH stato / nuova-versione / delete su un firmato → **409**.
 - **Sblocco** (`PATCH /documenti/:id/sblocca`): solo admin, motivazione ≥10 caratteri, audit; la firma

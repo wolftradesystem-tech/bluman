@@ -22,6 +22,7 @@ export function HeaderProgetto({
   onRicalcola,
   onArchivia,
   onElimina,
+  onApriAi,
 }: {
   project: Progetto;
   color: string;
@@ -39,6 +40,7 @@ export function HeaderProgetto({
   onRicalcola: () => void;
   onArchivia: () => void;
   onElimina: () => void;
+  onApriAi?: () => void;
 }) {
   return (
     <div className={styles.header}>
@@ -101,6 +103,25 @@ export function HeaderProgetto({
               nella testata perché è un'azione sulla pratica, non un contenuto di una scheda: serve
               quando il messaggio di quel cliente non riesce a entrare da solo nel fascicolo. */}
           <LinkTelegramProgetto progettoId={String(project.id)} />
+          {onApriAi && (
+            <button
+              type="button"
+              onClick={onApriAi}
+              style={{
+                background: 'var(--pill-indigo-bg)',
+                border: '1px solid var(--indigo)',
+                color: 'var(--indigo-l)',
+                padding: '4px 10px',
+                borderRadius: 8,
+                fontSize: 11,
+                fontWeight: 700,
+                cursor: 'pointer',
+                marginLeft: 8,
+              }}
+            >
+              ✦ Genera con AI
+            </button>
+          )}
           <button
             onClick={onElimina}
             style={{ background: 'var(--pill-red-bg)', border: '1px solid var(--pill-red-bd)', color: 'var(--pill-red-fg)', padding: '4px 10px', borderRadius: 8, fontSize: 11, fontWeight: 600, cursor: 'pointer', marginLeft: 8 }}

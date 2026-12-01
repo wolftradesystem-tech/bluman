@@ -13,6 +13,7 @@ export const TITOLI_PAGINE: Record<string, string> = {
   '/documents': 'Document Studio',
   '/modelli':   'Cartella Modelli dello Studio',
   '/archivio':  'Archivio Documentale',
+  '/ai':        'AI Studio',
   '/audit':     'Log Audit',
   '/timesheet': 'Timesheet ore',
   // Senza questa riga la barra in alto direbbe «BluMan», cioè il nome dell'app al posto del nome

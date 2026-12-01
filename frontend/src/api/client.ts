@@ -25,3 +25,5 @@ export * from './solleciti';
 export * from './cache';
 // Help in-app: le schede di `docs/manuale/`, servite dal backend come JSON.
 export * from './manuale';
+// AI Layer (WP12)
+export * from './ai';

@@ -18,11 +18,13 @@ import { TabManutenzione } from '../components/settings/TabManutenzione';
 import { TabSicurezza } from '../components/settings/TabSicurezza';
 import { TabCompliance } from '../components/settings/TabCompliance';
 import { TabServiziEsterni } from '../components/settings/TabServiziEsterni';
+import { TabAi } from '../components/settings/TabAi';
 import { fetchModuliTenant } from '../api/kyc';
 import { EVENTO_MODULI_CAMBIATI } from '../hooks/useModuloKycAttivo';
 import { InviteUserModal } from '../components/settings/InviteUserModal';
 import { ResetPasswordModal } from '../components/settings/ResetPasswordModal';
 import { ArchiviaOperatoreModal } from '../components/settings/ArchiviaOperatoreModal';
+import { getUserPermission } from '../utils/rbac';
 import styles from './Settings.module.css';
 
 // Il <fieldset disabled> blocca campi e pulsanti di salvataggio senza cambiare l'impaginazione.
@@ -33,7 +35,7 @@ const flagSegreti = (d: any) => Object.fromEntries(
   ['smtpPass', 'imapPass', 'waAccessToken', 'waVerifyToken', 'waAppSecret', 'tgBotToken', 'signalToken'].map((k) => [k, Boolean(d[`${k}Impostata`])]),
 );
 
-type Tab = 'company' | 'users' | 'sdi' | 'invoice_design' | 'channels' | 'compliance' | 'servizi_esterni' | 'manutenzione' | 'sicurezza';
+type Tab = 'company' | 'users' | 'sdi' | 'invoice_design' | 'channels' | 'compliance' | 'servizi_esterni' | 'ai' | 'manutenzione' | 'sicurezza';
 
 export function SettingsPage() {
   const toast = useToast();
@@ -91,6 +93,7 @@ export function SettingsPage() {
   // Ruolo dell'utente corrente — serve a TabSicurezza per mostrare la sezione 2FA
   const currentUser = (() => { try { return JSON.parse(localStorage.getItem('bluman_user') || '{}'); } catch { return {}; } })();
   const currentRuolo: string = currentUser?.ruolo || '';
+  const puoGestireAi = currentRuolo === 'advisor' || currentRuolo === 'super_admin';
   const [saved, setSaved] = useState(false);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
 
@@ -631,6 +634,11 @@ export function SettingsPage() {
             🔑 Servizi esterni (Malta)
           </button>
         )}
+        {puoGestireAi && (
+          <button className={`${styles.tab} ${tab === 'ai' ? styles.tabActive : ''}`} onClick={() => setTab('ai')}>
+            Intelligenza artificiale
+          </button>
+        )}
         <button
           className={`${styles.tab} ${tab === 'manutenzione' ? styles.tabActive : ''}`}
           onClick={() => { setTab('manutenzione'); setChiaviLocali(chiaviDatiLocali()); setChiaviRimosse(null); setConfermaSvuota(false); }}
@@ -907,6 +915,7 @@ export function SettingsPage() {
       {/* TAB Credenziali dei servizi esterni (visura, screening PEP, marca temporale TSA).
           Disponibile anche a modulo KYC spento: la TSA serve alla firma, non al KYC. */}
       {tab === 'servizi_esterni' && <TabServiziEsterni ruolo={currentRuolo} />}
+      {tab === 'ai' && puoGestireAi && <TabAi canManagePolicies={getUserPermission(currentUser, 'documents') === 'write'} />}
 
       {/* TAB 5: Manutenzione dei dati locali di questo browser
           Una parte del lavoro dello studio è ancora scritta nel browser e non a database: è la
