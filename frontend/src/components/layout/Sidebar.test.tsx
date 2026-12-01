@@ -116,7 +116,7 @@ describe('Sidebar — aree a tendina', () => {
     expect(voci).toEqual([
       '/', '/projects', '/clients', '/compliance', '/posta', '/calendar', '/timesheet',
       '/invoices', '/fornitori', '/liquidazione-iva', '/scadenzario', '/primanota', '/banks', '/retainers',
-      '/documents', '/modelli', '/archivio',
+      '/documents', '/modelli', '/archivio', '/ai',
       '/reports', '/library', '/audit', '/note-beta', '/settings', '/admin/tenants',
       '/aiuto',
     ]);
