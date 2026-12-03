@@ -18,6 +18,7 @@ import { inviaSignal, numeroSignal, signalConfigurato } from './signalService';
 import { inviaTestoTelegram, telegramConfigurato } from './telegramService';
 import type { CanaleOtp } from './otpService';
 import { TTL_OTP_SECONDI } from './otpService';
+import { apriSegretiTenant } from '../util/segretiStudio.js';
 
 export interface EsitoInvio {
   ok: boolean;
@@ -95,6 +96,9 @@ export async function credenzialiCanali(tenantId: string): Promise<CredenzialiCa
     // su nessuna credenziale di piattaforma: si restituisce «non configurato» e l'invio si
     // ferma con un motivo, invece di partire a nome di un altro studio.
   }
+  // Fuori dal try: un segreto salvato che non si apre non è «canale non configurato», e chi
+  // chiama riceve l'errore che dice di reinserirlo (`util/segretiStudio.ts`).
+  t = apriSegretiTenant(t);
 
   return {
     waPhoneId: t?.waPhoneId || null,

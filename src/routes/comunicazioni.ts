@@ -37,6 +37,7 @@ import { inviaTestoTelegram } from '../services/telegramService.js';
 import { riceviMessaggiSignal } from '../services/signalInbound.js';
 import { testoInHtml } from '../util/testoInHtml.js';
 import { conStatoComunicazione } from '../util/statoComunicazione.js';
+import { apriSegretiTenant } from '../util/segretiStudio.js';
 
 /**
  * Credenziali della casella in arrivo, dalla riga Tenant.
@@ -66,6 +67,8 @@ async function credenzialiImap(tenantId: string): Promise<CredenzialiImap> {
     // Tenant non leggibile (contesto RLS assente): si risponde «non configurata», non un
     // elenco vuoto che sembrerebbe «il cliente non ha risposto».
   }
+  // Fuori dal try: una password salvata che non si apre si dichiara, non diventa «non configurata».
+  t = apriSegretiTenant(t);
 
   return {
     host: t?.imapHost || undefined,

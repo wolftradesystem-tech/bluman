@@ -7,6 +7,7 @@
  * Il resto (URL, ruoli, servizio sconosciuto) è validazione di confine.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { ambitoServizioEsterno, apriValore, cifraValore } from './util/segretiStudio.js';
 
 const TENANT = '00000000-0000-0000-0000-000000000001';
 
@@ -106,6 +107,36 @@ describe('GET /tenant/servizi-esterni', () => {
     expect(tsa.segretoMascherato).toBe('••••••••1234');
     expect(r.body).not.toContain('super-segreto-1234');
   });
+
+  it('un segreto salvato cifrato si maschera dal valore vero, non dal testo cifrato', async () => {
+    stato.righe.push({
+      id: 'x', tenantId: TENANT, servizio: 'tsa', etichetta: null,
+      endpoint: 'https://tsa.example', username: 'utente', segreto: cifraValore('super-segreto-5678', ambitoServizioEsterno('tsa')),
+      extra: null, aggiornatoDa: null, createdAt: new Date(), updatedAt: new Date(),
+    });
+    const r = await server().inject({ method: 'GET', url: '/tenant/servizi-esterni', headers: auth() });
+    const tsa = r.json().servizi.find((s: any) => s.servizio === 'tsa');
+    expect(tsa.segretoMascherato).toBe('••••••••5678');
+    expect(tsa.segretoLeggibile).toBe(true);
+  });
+
+  it('un segreto che le chiavi del server non aprono si dichiara, senza maschera inventata', async () => {
+    const primo = process.env.JWT_SECRET;
+    process.env.JWT_SECRET = 'x'.repeat(40);
+    const cifratoAltrove = cifraValore('super-segreto-9999', ambitoServizioEsterno('tsa'));
+    process.env.JWT_SECRET = primo;
+    stato.righe.push({
+      id: 'x', tenantId: TENANT, servizio: 'tsa', etichetta: null,
+      endpoint: 'https://tsa.example', username: 'utente', segreto: cifratoAltrove,
+      extra: null, aggiornatoDa: null, createdAt: new Date(), updatedAt: new Date(),
+    });
+    const r = await server().inject({ method: 'GET', url: '/tenant/servizi-esterni', headers: auth() });
+    expect(r.statusCode).toBe(200);
+    const tsa = r.json().servizi.find((s: any) => s.servizio === 'tsa');
+    expect(tsa.segretoConfigurato).toBe(true);
+    expect(tsa.segretoLeggibile).toBe(false);
+    expect(tsa.segretoMascherato).toBeNull();
+  });
 });
 
 describe('PUT /tenant/servizi-esterni/:servizio', () => {
@@ -115,7 +146,8 @@ describe('PUT /tenant/servizi-esterni/:servizio', () => {
       payload: { endpoint: 'https://tsa.example/v1', username: 'api', segreto: 'chiave-12345678' },
     });
     expect(r.statusCode).toBe(200);
-    expect(stato.righe[0].segreto).toBe('chiave-12345678');
+    expect(stato.righe[0].segreto).toMatch(/^cifrato:/);
+    expect(apriValore(stato.righe[0].segreto, ambitoServizioEsterno('tsa'))).toBe('chiave-12345678');
     expect(r.body).not.toContain('chiave-12345678');
     expect(r.json().servizio.segretoConfigurato).toBe(true);
 
@@ -135,7 +167,8 @@ describe('PUT /tenant/servizi-esterni/:servizio', () => {
       payload: { endpoint: 'https://tsa.example/v2' },
     });
     expect(r.statusCode).toBe(200);
-    expect(stato.righe[0].segreto).toBe('chiave-originale');
+    expect(stato.righe[0].segreto).toMatch(/^cifrato:/);
+    expect(apriValore(stato.righe[0].segreto, ambitoServizioEsterno('tsa'))).toBe('chiave-originale');
   });
 
   it('se l’interfaccia rimanda indietro la maschera, il segreto resta invariato', async () => {
@@ -148,7 +181,8 @@ describe('PUT /tenant/servizi-esterni/:servizio', () => {
       payload: { segreto: '••••••••efgh' },
     });
     expect(r.statusCode).toBe(200);
-    expect(stato.righe[0].segreto).toBe('chiave-abcdefgh');
+    expect(stato.righe[0].segreto).toMatch(/^cifrato:/);
+    expect(apriValore(stato.righe[0].segreto, ambitoServizioEsterno('tsa'))).toBe('chiave-abcdefgh');
   });
 
   it('con il segreto vuoto lo cancella esplicitamente', async () => {

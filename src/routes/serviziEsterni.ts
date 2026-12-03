@@ -18,6 +18,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../util/prismaClient.js';
 import { registraComplianceEvent } from '../services/complianceEventLog.js';
 import { verificaCollegamentoTsa } from '../services/marcaTemporaleService.js';
+import { ambitoServizioEsterno, apriValore, cifraValore, SegretoNonLeggibile } from '../util/segretiStudio.js';
 
 export const SERVIZI_ESTERNI = {
   kyc_visura: {
@@ -67,16 +68,31 @@ export function mascheraSegreto(segreto: string | null | undefined): string | nu
   return coda ? `••••••••${coda}` : '••••••••';
 }
 
+/**
+ * Il segreto salvato in chiaro, solo per comporne la maschera. Un segreto che le chiavi di questo
+ * server non aprono non ha una coda da mostrare: `segretoLeggibile` lo dice all'interfaccia.
+ */
+function segretoPerMaschera(servizio: ServizioEsternoKey, riga: RigaCredenziale | null): { chiaro: string | null; leggibile: boolean } {
+  try {
+    return { chiaro: apriValore(riga?.segreto, ambitoServizioEsterno(servizio), 'segreto'), leggibile: true };
+  } catch (err) {
+    if (err instanceof SegretoNonLeggibile) return { chiaro: null, leggibile: false };
+    throw err;
+  }
+}
+
 /** Forma pubblica di una riga: nessun valore segreto, solo stato e coda mascherata. */
 export function servizioPubblico(servizio: ServizioEsternoKey, riga: RigaCredenziale | null) {
+  const segreto = segretoPerMaschera(servizio, riga);
   return {
     servizio,
     etichetta: SERVIZI_ESTERNI[servizio].etichetta,
     descrizione: SERVIZI_ESTERNI[servizio].descrizione,
     endpoint: riga?.endpoint ?? null,
     username: riga?.username ?? null,
-    segretoMascherato: mascheraSegreto(riga?.segreto),
+    segretoMascherato: mascheraSegreto(segreto.chiaro),
     segretoConfigurato: Boolean(riga?.segreto),
+    segretoLeggibile: segreto.leggibile,
     extra: (riga?.extra as Record<string, unknown> | null) ?? null,
     aggiornatoDa: riga?.aggiornatoDa ?? null,
     updatedAt: riga?.updatedAt ? riga.updatedAt.toISOString() : null,
@@ -161,7 +177,8 @@ export async function registraRotteServiziEsterni(server: FastifyInstance): Prom
         } else if (v.length > 4000) {
           return reply.code(400).send({ errore: 'Il segreto è troppo lungo.' });
         } else {
-          dati.segreto = v;
+          // Cifrato a riposo (`util/segretiStudio.ts`): una copia del database non basta a usarlo.
+          dati.segreto = cifraValore(v, ambitoServizioEsterno(servizio));
         }
       }
 

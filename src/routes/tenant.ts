@@ -20,6 +20,7 @@ import { credenzialiCanali } from '../services/otpDispatch.js';
 import { numeroSignal, statoSignal } from '../services/signalService.js';
 import { usernameBotTelegram } from '../services/telegramService.js';
 import { inMemoryTenantStore, recordAudit, senzaHash, TENANT_DEFAULT } from '../util/serverHelpers.js';
+import { apriSegretiTenant, cifraSegretiTenant, SegretoNonLeggibile } from '../util/segretiStudio.js';
 import { moduloConcessoAlTenant } from '../util/moduliTenant.js';
 import { campiAnagraficaMancanti } from '../domain/anagraficaStudio.js';
 import { eliminaTenantCompleto } from '../services/eliminazioneTenant.js';
@@ -448,6 +449,10 @@ export async function registraRotteTenant(server: FastifyInstance): Promise<void
     } catch (err) {
       return reply.code(400).send({ errore: err instanceof Error ? err.message : 'Configurazione canali non valida.' });
     }
+
+    // Le credenziali dei canali si salvano cifrate (`util/segretiStudio.ts`): una copia del
+    // database non deve bastare a spedire a nome dello studio.
+    cifraSegretiTenant(sanitizedData);
 
     // Primo salvataggio della configurazione WhatsApp: allo studio serve il suo discriminante.
     // Lo slug non si scrive dal browser (vedi `CHIAVI_CANALI`), nasce qui una volta sola e da
@@ -1464,6 +1469,13 @@ export async function registraRotteTenant(server: FastifyInstance): Promise<void
     try {
       dbTenant = await prisma.tenant.findUnique({ where: { id: tenantId } });
     } catch {}
+    try {
+      dbTenant = apriSegretiTenant(dbTenant);
+    } catch (err) {
+      // Una password salvata che non si apre non è «password assente»: la prova lo dice.
+      if (err instanceof SegretoNonLeggibile) return reply.code(409).send({ success: false, errore: err.message, message: `❌ ${err.message}` });
+      throw err;
+    }
 
     const body = req.body || {};
     const host = body.smtpHost || dbTenant?.smtpHost || '';
@@ -1497,6 +1509,13 @@ export async function registraRotteTenant(server: FastifyInstance): Promise<void
     try {
       dbTenant = await prisma.tenant.findUnique({ where: { id: tenantId } });
     } catch {}
+    try {
+      dbTenant = apriSegretiTenant(dbTenant);
+    } catch (err) {
+      // Una password salvata che non si apre non è «password assente»: la prova lo dice.
+      if (err instanceof SegretoNonLeggibile) return reply.code(409).send({ success: false, errore: err.message, message: `❌ ${err.message}` });
+      throw err;
+    }
 
     const body = req.body || {};
     const host = body.imapHost || dbTenant?.imapHost || '';

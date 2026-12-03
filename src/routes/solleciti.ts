@@ -12,6 +12,7 @@ import {
   type LivelloSollecito,
 } from '../services/sollecitiEngine.js';
 import { InviaSollecitoSchema } from '../schemas/solleciti.schema.js';
+import { apriSegretiTenant } from '../util/segretiStudio.js';
 
 /** 3.17 — non si scrive al cliente a nome di uno studio inventato: senza ragione sociale, niente sollecito. */
 const ERRORE_RAGIONE_SOCIALE_MANCANTE =
@@ -171,7 +172,7 @@ export async function registraRotteSolleciti(server: FastifyInstance): Promise<v
           return reply.code(404).send({ errore: 'Scadenza non trovata' });
         }
 
-        const tenant = await prisma.tenant.findUnique({ where: { id: tenantId } });
+        const tenant = apriSegretiTenant(await prisma.tenant.findUnique({ where: { id: tenantId } }));
         const studioNome = ragioneSocialeStudio(tenant);
         if (!studioNome) return reply.code(409).send({ errore: ERRORE_RAGIONE_SOCIALE_MANCANTE });
         const destinatario = emailDestinatario || scadenza.fattura.cliente.email;

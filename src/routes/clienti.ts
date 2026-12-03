@@ -28,6 +28,7 @@ import { chatIdTelegram } from '../services/telegramService.js';
 import { clienteIdDalJwt, richiediRuolo } from '../util/authorization.js';
 import { campoOrdinamento, creaMetaPaginazione, leggiPaginazione } from '../util/paginazione.js';
 import { rischioAmlDichiarato } from '../domain/rischioAml.js';
+import { apriSegretiTenant } from '../util/segretiStudio.js';
 
 // ─── DETTAGLIO CLIENTE & MAGIC LINK (coda dell'ex blocco ARTICOLI) ──
 export async function registraRotteClienti(server: FastifyInstance, app: AppPort): Promise<void> {
@@ -120,7 +121,7 @@ export async function registraRotteClienti(server: FastifyInstance, app: AppPort
 
       const magicUrl = `${baseUrlApplicazione()}/portal?magic_token=${magicToken}`;
 
-      const tenant = await prisma.tenant.findUnique({ where: { id: tenantId } });
+      const tenant = apriSegretiTenant(await prisma.tenant.findUnique({ where: { id: tenantId } }));
       const customSmtp = tenant?.smtpHost && tenant?.smtpUser && tenant?.smtpPass ? {
         host: tenant.smtpHost,
         servername: tenant.smtpServername || undefined,
@@ -465,7 +466,7 @@ export async function registraRotteClienti(server: FastifyInstance, app: AppPort
       let erroreInvioEmail: string | undefined;
       if (destEmail) {
         try {
-          const tenant = await prisma.tenant.findUnique({ where: { id: tenantId } });
+          const tenant = apriSegretiTenant(await prisma.tenant.findUnique({ where: { id: tenantId } }));
           const customSmtp = tenant?.smtpHost && tenant?.smtpUser && tenant?.smtpPass ? {
             host: tenant.smtpHost,
             servername: tenant.smtpServername || undefined,

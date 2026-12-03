@@ -20,6 +20,7 @@
  * si vede dalla risposta HTTP.
  */
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
+import { apriSegretoTenant } from './util/segretiStudio.js';
 
 /** Riga Tenant finta e registro delle scritture, riscritti da ogni test. */
 const stato: {
@@ -256,7 +257,10 @@ describe('§35 — PATCH /tenant/info: la stringa vuota non cancella la password
     });
 
     expect(res.statusCode).toBe(200);
-    expect(stato.upsert[0].update.smtpPass).toBe('password-nuova-di-prova');
+    // Si salva cifrata (util/segretiStudio.ts): nel database non c'è il valore digitato.
+    expect(stato.upsert[0].update.smtpPass).toMatch(/^cifrato:/);
+    expect(stato.upsert[0].update.smtpPass).not.toContain('password-nuova-di-prova');
+    expect(apriSegretoTenant('smtpPass', stato.upsert[0].update.smtpPass)).toBe('password-nuova-di-prova');
     expect(res.json().smtpPass).toBe('');
     expect(res.json().smtpPassImpostata).toBe(true);
     expect(res.body).not.toContain('password-nuova-di-prova');

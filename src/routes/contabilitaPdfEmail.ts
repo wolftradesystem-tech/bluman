@@ -9,6 +9,7 @@ import { prisma } from '../util/prismaClient.js';
 import { inviaEmail } from '../services/emailService.js';
 import { generateInvoicePdfBuffer } from '../services/pdfService.js';
 import { recordAudit } from '../util/serverHelpers.js';
+import { apriSegretiTenant } from '../util/segretiStudio.js';
 
 export async function registraRotteContabilitaPdfEmail(server: FastifyInstance, app: AppPort): Promise<void> {
   // ─── GENERATORE PDF SERVER-SIDE & EMAIL NODEMAILER ──────────────────
@@ -101,7 +102,7 @@ export async function registraRotteContabilitaPdfEmail(server: FastifyInstance, 
         });
       }
 
-      const studio = await prisma.tenant.findUnique({ where: { id: tenantId } });
+      const studio = apriSegretiTenant(await prisma.tenant.findUnique({ where: { id: tenantId } }));
       const totaleCentesimi = fattura.totaleDocumentoCentesimi || fattura.righe.reduce((acc, r) => acc + r.importo, 0);
 
       const pdfBuffer = await generateInvoicePdfBuffer({
