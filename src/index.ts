@@ -3,7 +3,8 @@ import { InMemoryApp } from './adapters/inMemoryApp.js';
 import { buildServer } from './server.js';
 // §14 — il client condiviso, non `new PrismaClient()`: si connette col ruolo applicativo
 // soggetto alle policy RLS e impone a ogni query il tenant della richiesta in corso.
-import { prisma } from './util/prismaClient.js';
+import { prisma, prismaAmministrativo } from './util/prismaClient.js';
+import { cifraSegretiSalvati, descriviRapporto, type ClientSegreti } from './services/cifraturaSegretiSalvati.js';
 import { avviaRaccoltaAutomatica } from './scripts/raccogliPosta.js';
 import dotenv from 'dotenv';
 
@@ -44,6 +45,14 @@ async function start() {
     // Accentratore delle mail: la raccolta gira solo con il database vero. Parte dopo l'ascolto e
     // non apre connessioni di posta all'avvio: non può ritardare né impedire la partenza dell'API.
     if (app instanceof PrismaApp) avviaRaccoltaAutomatica();
+    // Credenziali dei canali ancora in chiaro, o cifrate col JWT_SECRET precedente: si cifrano con
+    // la chiave di questo server, l'unica che poi le rilegge. Dopo l'ascolto, e un errore non
+    // ferma l'API: i valori vecchi restano leggibili e si riprova al prossimo avvio.
+    if (app instanceof PrismaApp) {
+      cifraSegretiSalvati(prismaAmministrativo() as unknown as ClientSegreti, { applica: true })
+        .then((rapporto) => console.log(descriviRapporto(rapporto, true)))
+        .catch((err) => console.error('Cifratura delle credenziali dello studio non riuscita:', err instanceof Error ? err.message : err));
+    }
   });
 }
 

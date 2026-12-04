@@ -80,6 +80,16 @@ Durano anni, non un giorno: prima di togliere `JWT_PREVIOUS_SECRETS` aggiungi il
 messaggi scritti prima della rotazione compaiono come «non leggibile su questo server» finché il
 vecchio segreto non torna in elenco.
 
+### Passo 4 ter — Credenziali dei canali: un riavvio basta
+
+Password SMTP/IMAP, token WhatsApp, Telegram e Signal e segreti dei servizi esterni sono cifrati
+con una chiave ricavata da `JWT_SECRET` (`src/util/segretiStudio.ts`). A ogni avvio il server li
+ricifra con il segreto corrente (`src/services/cifraturaSegretiSalvati.ts`), quindi il redeploy del
+passo 3 li porta già sulla chiave nuova, purché in quel momento il vecchio sia in
+`JWT_PREVIOUS_SECRETS`. Nel log d'avvio: «Credenziali dello studio: N cifrate». Se compaiono «non
+leggibili», quelle credenziali vanno reinserite in Impostazioni: dopo il passo 5 nessuna chiave le apre
+più.
+
 ### Passo 5 — Rimuovi `JWT_PREVIOUS_SECRETS`
 
 Su Railway, rimuovi completamente la variabile `JWT_PREVIOUS_SECRETS`.

@@ -25,6 +25,7 @@
  */
 import { createHash, randomBytes } from 'crypto';
 import { prisma } from '../util/prismaClient.js';
+import { ambitoServizioEsterno, apriValore } from '../util/segretiStudio.js';
 
 /** Endpoint pubblico di FreeTSA: gratuito, RFC 3161, nessuna credenziale. */
 export const TSA_PREDEFINITA = 'https://freetsa.org/tsr';
@@ -576,7 +577,8 @@ export async function credenzialiTsa(tenantId: string): Promise<CredenzialiTsa> 
   return {
     endpoint: riga?.endpoint || TSA_PREDEFINITA,
     username: riga?.username || null,
-    segreto: riga?.segreto || null,
+    // Salvato cifrato: se non si apre si solleva, come una lettura fallita (vedi sopra).
+    segreto: apriValore(riga?.segreto, ambitoServizioEsterno('tsa'), 'segreto della TSA') || null,
     timeoutMs: timeoutGrezzo,
   };
 }

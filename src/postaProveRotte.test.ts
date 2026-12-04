@@ -18,6 +18,8 @@ import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
 /** Riga Tenant finta, riscritta da ogni test. */
 const stato: { tenant: any } = { tenant: null };
 
+import { cifraSegretoTenant } from './util/segretiStudio.js';
+
 vi.mock('./util/prismaClient.js', async importOriginal => {
   const reale = await importOriginal<typeof import('./util/prismaClient.js')>();
 
@@ -199,6 +201,31 @@ describe('§35 — POST /tenant/test-email', () => {
     } finally {
       global.fetch = fetchPrecedente;
     }
+  });
+});
+
+describe('Credenziali cifrate a riposo — le prove della posta', () => {
+  it('una password salvata cifrata si apre e la prova arriva al server SMTP', async () => {
+    stato.tenant = { ...TENANT_CONFIGURATO, smtpPass: cifraSegretoTenant('smtpPass', 'password-smtp-di-prova') };
+    const res = await server().inject({ method: 'POST', url: '/tenant/test-email', headers: auth(), payload: {} });
+    // Non è il 400 «password vuota» né il 409 «non leggibile»: la prova è partita.
+    expect(res.statusCode).not.toBe(409);
+    expect(res.json().errore ?? '').not.toMatch(/password nelle impostazioni dello studio è vuot/i);
+  });
+
+  it('una password cifrata con una chiave che il server non ha: 409 che chiede di reinserirla', async () => {
+    const primo = process.env.JWT_SECRET;
+    process.env.JWT_SECRET = 'z'.repeat(40);
+    const altrove = cifraSegretoTenant('smtpPass', 'password-smtp-di-prova');
+    process.env.JWT_SECRET = primo;
+    stato.tenant = { ...TENANT_CONFIGURATO, smtpPass: altrove, imapPass: null };
+
+    const email = await server().inject({ method: 'POST', url: '/tenant/test-email', headers: auth(), payload: {} });
+    expect(email.statusCode).toBe(409);
+    expect(email.json().errore).toMatch(/va reinserita/);
+
+    const imap = await server().inject({ method: 'POST', url: '/tenant/test-imap', headers: auth(), payload: {} });
+    expect(imap.statusCode).toBe(409);
   });
 });
 

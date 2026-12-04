@@ -57,6 +57,7 @@
     "backup:db": "tsx src/scripts/backupDb.ts",
     "backup:scheduled": "tsx src/scripts/runScheduledBackup.ts",
     "audit:progetti": "tsx src/scripts/auditIntegritaProgetti.ts",
+    "segreti:cifra": "tsx src/scripts/cifraSegretiStudio.ts",
     "restore:test": "tsx src/scripts/restoreDbTest.ts",
     "build": "tsc",
     "start": "node dist/index.js",

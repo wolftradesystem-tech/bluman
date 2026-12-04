@@ -178,9 +178,17 @@ export function TabServiziEsterni({ ruolo }: TabServiziEsterniProps) {
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 4 }}>
                   <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--text)' }}>{s.etichetta}</span>
                   <span style={sBadge(pronto)}>{pronto ? '● Indirizzo impostato' : '○ Non configurato'}</span>
-                  {s.segretoConfigurato && (
+                  {s.segretoConfigurato && s.segretoLeggibile !== false && (
                     <span style={{ fontSize: 11, color: 'var(--muted)' }}>
                       Segreto salvato {s.segretoMascherato ? `(${s.segretoMascherato})` : ''}
+                    </span>
+                  )}
+                  {s.segretoConfigurato && s.segretoLeggibile === false && (
+                    <span
+                      style={{ fontSize: 11, color: 'var(--red)' }}
+                      title="I segreti si salvano cifrati con la chiave del server: questo è stato cifrato con una chiave che il server non ha più."
+                    >
+                      Segreto salvato ma non leggibile: reinseriscilo
                     </span>
                   )}
                 </div>

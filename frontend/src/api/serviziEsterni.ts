@@ -12,6 +12,8 @@ export interface ServizioEsterno {
   username: string | null;
   segretoMascherato: string | null;
   segretoConfigurato: boolean;
+  /** Falso quando il segreto salvato non si apre con le chiavi del server: va reinserito. */
+  segretoLeggibile?: boolean;
   extra: Record<string, unknown> | null;
   aggiornatoDa: string | null;
   updatedAt: string | null;

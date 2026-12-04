@@ -57,6 +57,7 @@ import { conStatoComunicazione, leggiMetaComunicazione, statoAvanza } from '../u
 // uno solo, e chi aggiunge uno stato al ciclo di vita lo cambia in un punto solo.
 import { isProgettoAttivo } from '../domain/stateEngine.js';
 import { ROTTA_TG, ROTTA_WA, slugValido, urlWebhookTelegram } from '../util/urlPubblica.js';
+import { apriSegretiTenant } from '../util/segretiStudio.js';
 import {
   creaSegretoTelegram,
   normalizzaTelefono,
@@ -129,7 +130,8 @@ async function tenantDaSlugWhatsapp(slug: string): Promise<{ id: string; waAppSe
     select: { id: true, waAppSecret: true, waVerifyToken: true, waPhoneId: true },
     take: 2,
   });
-  return trovati.length === 1 ? trovati[0] ?? null : null;
+  // I due segreti si salvano cifrati: qui si aprono per verificare firma e verify token.
+  return trovati.length === 1 ? apriSegretiTenant(trovati[0] ?? null) : null;
 }
 
 
@@ -329,7 +331,11 @@ export async function registraRotteWebhooks(server: FastifyInstance): Promise<vo
       const token = req.query['hub.verify_token'];
       const challenge = req.query['hub.challenge'];
 
-      const tenant = await tenantDaSlugWhatsapp(req.params.slug).catch(() => null);
+      const tenant = await tenantDaSlugWhatsapp(req.params.slug).catch((err) => {
+        // Database giù o segreto che non si apre: si risponde come a uno slug ignoto, ma si scrive.
+        req.log.error({ err: err instanceof Error ? err.message : err }, 'webhook WhatsApp: studio non leggibile');
+        return null;
+      });
       if (!tenant) return reply.status(404).send('Not Found');
 
       const verifyToken = tenant.waVerifyToken?.trim();
@@ -354,7 +360,11 @@ export async function registraRotteWebhooks(server: FastifyInstance): Promise<vo
       // autenticato per decidere con quale chiave autenticarlo, cioè la definizione di un
       // ragionamento circolare. Lo slug nel path è invece una credenziale di instradamento:
       // non prova nulla sulla paternità del messaggio, e infatti la firma si controlla lo stesso.
-      const tenant = await tenantDaSlugWhatsapp(req.params.slug).catch(() => null);
+      const tenant = await tenantDaSlugWhatsapp(req.params.slug).catch((err) => {
+        // Database giù o segreto che non si apre: si risponde come a uno slug ignoto, ma si scrive.
+        req.log.error({ err: err instanceof Error ? err.message : err }, 'webhook WhatsApp: studio non leggibile');
+        return null;
+      });
       if (!tenant) return reply.status(404).send({ errore: 'Studio non riconosciuto' });
       attivaContestoTenant({ tenantId: tenant.id });
 
@@ -582,10 +592,10 @@ export async function registraRotteWebhooks(server: FastifyInstance): Promise<vo
     const tenantId = tenantIdDaSegretoTelegram(header(req, 'x-telegram-bot-api-secret-token'));
     if (!tenantId) return reply.status(401).send({ errore: 'Secret webhook non valido' });
 
-    const tenant = await prismaAmministrativo().tenant.findUnique({
+    const tenant = apriSegretiTenant(await prismaAmministrativo().tenant.findUnique({
       where: { id: tenantId },
       select: { id: true, tgBotToken: true },
-    });
+    }));
     if (!tenant?.tgBotToken) return reply.status(404).send({ errore: 'Tenant Telegram non configurato' });
     const autenticita = verificaSegretoTelegram(
       header(req, 'x-telegram-bot-api-secret-token'),
@@ -743,10 +753,10 @@ export async function registraRotteWebhooks(server: FastifyInstance): Promise<vo
       // Se il corpo non lo porta, usiamo quello salvato in DB.
       let botToken = vietaControlli(req.body?.botToken || '', 'Bot Token', 256).trim();
       if (!botToken) {
-        const tenant = await prisma.tenant.findUnique({
+        const tenant = apriSegretiTenant(await prisma.tenant.findUnique({
           where: { id: req.tenantId },
           select: { tgBotToken: true },
-        });
+        }));
         botToken = tenant?.tgBotToken?.trim() || '';
       }
       if (!botToken || !/^\d{5,20}:[A-Za-z0-9_-]{20,200}$/.test(botToken)) {
@@ -871,10 +881,10 @@ export async function registraRotteWebhooks(server: FastifyInstance): Promise<vo
     if (!req.tenantId) {
       return reply.code(400).send({ errore: 'Tenant autenticato mancante' });
     }
-    const tenant = await prisma.tenant.findUnique({
+    const tenant = apriSegretiTenant(await prisma.tenant.findUnique({
       where: { id: req.tenantId },
       select: { tgBotToken: true },
-    });
+    }));
     const botToken = tenant?.tgBotToken?.trim() || '';
     if (!botToken) {
       return reply.code(400).send({ errore: 'Bot Token Telegram non configurato.' });
