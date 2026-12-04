@@ -115,7 +115,7 @@ export class AiGatewayService {
     let letterContext: EngagementLetterContext | undefined;
     let projectEntities: KnownEntity[] = [];
     if (isTaskDellaPratica(taskType) && !projectId) {
-      return this.blockRunImmediate({ tenantId, userId, taskType, ipAddress, reason: 'Seleziona una pratica per generare la bozza.' });
+      return this.blockRunImmediate({ ruolo: input.ruolo,  tenantId, userId, taskType, ipAddress, reason: 'Seleziona una pratica per generare la bozza.' });
     }
     if (projectId) {
       const proj = await prisma.progetto.findFirst({
@@ -139,7 +139,7 @@ export class AiGatewayService {
 
       if (taskType === 'ENGAGEMENT_LETTER') {
         if (!proj.moduli.length) {
-          return this.blockRunImmediate({
+          return this.blockRunImmediate({ ruolo: input.ruolo, 
             tenantId, userId, projectId, taskType, ipAddress,
             reason: 'Registra i servizi nella pratica prima di generare la lettera d’incarico.',
           });
@@ -172,7 +172,7 @@ export class AiGatewayService {
     // 3. Risoluzione Prompt Template attivo
     const promptTemplate = await this.promptService.getActivePrompt(tenantId, taskType);
     if (!promptTemplate) {
-      return this.blockRunImmediate({
+      return this.blockRunImmediate({ ruolo: input.ruolo, 
         tenantId,
         userId,
         projectId,
@@ -189,7 +189,7 @@ export class AiGatewayService {
     const routing = await this.routingService.decide(tenantId, taskType, sensitivity);
 
     if (!routing.allowed || !routing.provider) {
-      return this.blockRunImmediate({
+      return this.blockRunImmediate({ ruolo: input.ruolo, 
         tenantId,
         userId,
         projectId,
@@ -202,7 +202,7 @@ export class AiGatewayService {
 
     const monthlyBudgetLimit = Number(process.env.AI_MONTHLY_BUDGET_EUR || '100');
     if (routing.provider === 'claude' && await this.calculateMonthlySpending(tenantId) >= monthlyBudgetLimit) {
-      return this.blockRunImmediate({
+      return this.blockRunImmediate({ ruolo: input.ruolo, 
         tenantId, userId, projectId, taskType, ipAddress, promptTemplateId: promptTemplate.id,
         reason: `Superato il tetto di spesa mensile AI autorizzato (€${monthlyBudgetLimit.toFixed(2)}).`,
       });
@@ -222,7 +222,7 @@ export class AiGatewayService {
       } else {
         const configurazione = await leggiImpostazioniClaude(tenantId);
         if (!configurazione?.segreto) {
-          return this.blockRunImmediate({ ...confirmationParams, sensitivity, reason: 'Configura la chiave Claude in Impostazioni → Intelligenza artificiale.' });
+          return this.blockRunImmediate({ ruolo: input.ruolo,  ...confirmationParams, sensitivity, reason: 'Configura la chiave Claude in Impostazioni → Intelligenza artificiale.' });
         }
         const impostazioni = impostazioniClaudePubbliche(configurazione);
         model = impostazioni.model ?? impostazioni.defaultModel;
@@ -231,7 +231,7 @@ export class AiGatewayService {
           provider = new ClaudeProvider({ apiKey, defaultModel: model });
           versioneCredenziale = configurazione.segreto;
         } catch {
-          return this.blockRunImmediate({
+          return this.blockRunImmediate({ ruolo: input.ruolo, 
             ...confirmationParams, sensitivity,
             reason: 'Impossibile leggere la chiave Claude dello studio. Verifica la cifratura sul server e salva di nuovo la chiave.',
           });
@@ -252,7 +252,7 @@ export class AiGatewayService {
         );
       } catch (err) {
         if (!(err instanceof RizzoPiiError)) throw err;
-        return this.blockRunImmediate({ ...confirmationParams, sensitivity, reason: err.message });
+        return this.blockRunImmediate({ ruolo: input.ruolo,  ...confirmationParams, sensitivity, reason: err.message });
       }
       const confirmation = firmaAnteprimaAi([
         tenantId, userId, projectId ?? null, taskType, promptTemplate.id, inputHash,
@@ -264,7 +264,7 @@ export class AiGatewayService {
         return { status: 'PREVIEW_REQUIRED', provider: 'claude', prompts: prepared.prompts, confirmation };
       }
     } else if (input.options?.cloudConfirmation) {
-      return this.blockRunImmediate({
+      return this.blockRunImmediate({ ruolo: input.ruolo, 
         ...confirmationParams, sensitivity, reason: 'La policy AI è cambiata. Avvia una nuova bozza.',
       });
     }
@@ -536,6 +536,7 @@ export class AiGatewayService {
   private async blockRunImmediate(params: {
     tenantId: string;
     userId: string;
+    ruolo?: Ruolo | null;
     projectId?: string | null;
     taskType: string;
     promptTemplateId?: string;
@@ -564,6 +565,7 @@ export class AiGatewayService {
     await recordAudit({
       tenantId: params.tenantId,
       userId: params.userId,
+      ruolo: params.ruolo,
       azione: 'AI_RUN_BLOCKED',
       entita: 'ai_run',
       dettagli: JSON.stringify({

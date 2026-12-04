@@ -21,6 +21,10 @@ vi.mock('../../../util/prismaClient.js', async (importOriginal) => {
 
   const utente = (args: any) => {
     const id = args?.where?.id;
+    const u = utenteDaId(id);
+    return u && args?.where?.tenantId && args.where.tenantId !== u.tenantId ? null : u;
+  };
+  const utenteDaId = (id: string | undefined) => {
     if (id === 'usr-advisor')
       return { id, tenantId: TENANT, ruolo: 'advisor', stato: 'attivo', sessionVersion: 0 };
     if (id === 'usr-altro-advisor')
@@ -124,6 +128,10 @@ vi.mock('../../../util/prismaClient.js', async (importOriginal) => {
     },
     aiApproverGrant: {
       findFirst: async () => null,
+      create: async (args: any) => {
+        stato.grants.push(args.data);
+        return args.data;
+      },
       upsert: async (args: any) => args.create,
       deleteMany: async () => ({ count: 1 }),
     },
@@ -509,6 +517,28 @@ describe('AI Layer — Rotte Fastify (WP12)', () => {
     });
     expect(resAdvisor.statusCode).toBe(201);
     expect(resAdvisor.json().prompt).toBeDefined();
+    // Regola 6 — l'autore è chi ha fatto la richiesta, non un id inventato.
+    expect(stato.prompts[0].createdById).toBe('usr-advisor');
+  });
+
+  it('POST /ai/approvers assegna solo persone dello studio, a nome di chi lo chiede', async () => {
+    const altroStudio = await server().inject({
+      method: 'POST',
+      url: '/ai/approvers',
+      headers: auth(TOKEN_ADVISOR),
+      payload: { userId: 'usr-altro-advisor' },
+    });
+    expect(altroStudio.statusCode).toBe(404);
+    expect(stato.grants).toHaveLength(0);
+
+    const collega = await server().inject({
+      method: 'POST',
+      url: '/ai/approvers',
+      headers: auth(TOKEN_ADVISOR),
+      payload: { userId: 'usr-collab' },
+    });
+    expect(collega.statusCode).toBe(200);
+    expect(stato.grants).toEqual([expect.objectContaining({ tenantId: TENANT, userId: 'usr-collab', grantedById: 'usr-advisor' })]);
   });
 
   it('PUT /ai/policies è vietato ai collaboratori (403) e aggiorna la policy per gli advisor', async () => {

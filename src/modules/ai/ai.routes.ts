@@ -76,6 +76,7 @@ export async function registraRotteAi(
     await recordAudit({
       tenantId: req.tenantId,
       userId: req.userId,
+      ruolo: req.ruolo,
       azione: 'AI_CLAUDE_SETTINGS_UPDATED',
       entita: 'ai_settings',
       dettagli: JSON.stringify({ modelloAggiornato: model !== undefined, chiave: apiKey === null ? 'rimossa' : apiKey ? 'salvata' : 'invariata' }),
@@ -240,6 +241,7 @@ export async function registraRotteAi(
   // 6. POST /ai/prompts — Creazione nuova bozza template (DRAFT)
   server.post('/ai/prompts', async (req: any, reply) => {
     if (soloAmministratore(req, reply)) return;
+    if (!req.userId) return reply.code(401).send({ errore: 'Sessione non valida: accedi di nuovo.' });
 
     const parsed = createPromptSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -254,7 +256,7 @@ export async function registraRotteAi(
         userPromptTemplate: parsed.data.userPromptTemplate,
         outputSchema: parsed.data.outputSchema,
         maxSensitivity: parsed.data.maxSensitivity,
-        createdById: req.user?.userId || 'usr-admin',
+        createdById: req.userId,
       });
       return reply.code(201).send({ prompt });
     } catch (err: any) {
@@ -315,6 +317,16 @@ export async function registraRotteAi(
       },
     });
 
+    await recordAudit({
+      tenantId: req.tenantId,
+      userId: req.userId,
+      ruolo: req.ruolo,
+      azione: 'AI_POLICY_AGGIORNATA',
+      entita: 'ai_routing_policy',
+      dettagli: JSON.stringify({ taskType, allowedProviders, maxSensitivity, requireApproval }),
+      ipAddress: ipReale(req),
+    });
+
     return reply.send({ policy: updated });
   });
 
@@ -327,11 +339,29 @@ export async function registraRotteAi(
       return reply.code(400).send({ errore: 'Dati grant non validi', dettagli: parsed.error.format() });
     }
 
+    if (!req.userId) return reply.code(401).send({ errore: 'Sessione non valida: accedi di nuovo.' });
+    // L'approvatore dev'essere una persona dello stesso studio: la chiave esterna su `user`
+    // accetterebbe anche l'id di un utente di un altro studio.
+    const destinatario = await prisma.user.findFirst({
+      where: { id: parsed.data.userId, tenantId: req.tenantId },
+      select: { id: true },
+    });
+    if (!destinatario) return reply.code(404).send({ errore: 'Utente non trovato in questo studio.' });
+
     await approvalService.grantApprover({
       tenantId: req.tenantId,
       targetUserId: parsed.data.userId,
       taskType: parsed.data.taskType,
-      grantedById: req.user?.userId || 'usr-admin',
+      grantedById: req.userId,
+    });
+    await recordAudit({
+      tenantId: req.tenantId,
+      userId: req.userId,
+      ruolo: req.ruolo,
+      azione: 'AI_APPROVATORE_ASSEGNATO',
+      entita: parsed.data.userId,
+      dettagli: JSON.stringify({ taskType: parsed.data.taskType ?? null }),
+      ipAddress: ipReale(req),
     });
 
     return reply.send({ success: true, message: 'Permesso approvatore assegnato con successo.' });
