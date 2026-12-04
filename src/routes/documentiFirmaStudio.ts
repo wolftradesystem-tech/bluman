@@ -16,7 +16,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import type { FastifyInstance } from 'fastify';
-import { prisma } from '../util/prismaClient.js';
+import { prisma, conContestoInTransazione } from '../util/prismaClient.js';
 import { uploadDocumento, leggiFileArchivio } from '../services/storageService.js';
 import { scanFileBuffer } from '../services/securityScanner.js';
 import { fileContieneFirmaDigitale } from '../services/firmaFileValidazione.js';
@@ -236,7 +236,7 @@ export async function registraRotteDocumentiFirmaStudio(server: FastifyInstance)
           firmatoAt,
         };
         const firma = lettera
-          ? await prisma.$transaction(async (tx) => {
+          ? await prisma.$transaction(async (tx) => conContestoInTransazione(tx, async () => {
               const [originale] = await tx.$queryRaw<{ id: string }[]>`
                 SELECT id FROM documento
                 WHERE id = ${id} AND tenant_id = ${tenantId} AND file_url = ${doc.fileUrl}
@@ -247,7 +247,7 @@ export async function registraRotteDocumentiFirmaStudio(server: FastifyInstance)
                 select: { id: true },
               })) return null;
               return tx.firmaElettronica.create({ data: datiFirma });
-            })
+            }))
           : await prisma.firmaElettronica.create({ data: datiFirma });
         if (!firma) return reply.code(409).send({ errore: 'La lettera è già controfirmata o non è più disponibile.' });
 

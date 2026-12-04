@@ -3,7 +3,7 @@ import type { Prisma } from '@prisma/client';
 import { MODELLO_LETTERA_INCARICO } from '../domain/modelloLetteraIncarico.js';
 import { scontoApplicabile } from '../domain/importiFatturabili.js';
 import { escapeHtmlTesto } from '../util/htmlSanitizer.js';
-import { prisma } from '../util/prismaClient.js';
+import { prisma, conContestoInTransazione } from '../util/prismaClient.js';
 import { blocchiSalvati, righeAttestazione, haSlotFirma } from './copiaFirmata.js';
 import { blocchiDaHtml, generaPdfDocumento, type BloccoDocumento } from './generazioneDocumenti.js';
 import { marcatoreSlot } from './slotFirma.js';
@@ -92,7 +92,7 @@ export async function archiviaLetteraIncaricoFirmata(params: {
     tipo: TIPO_SNAPSHOT_LETTERA, blocchi, firmaClienteId: firma.id, verbaleCliente: verbale,
   }));
   const fileFirmatoHash = crypto.createHash('sha256').update(pdf).digest('hex');
-  const documento = await prisma.$transaction(async (tx) => {
+  const documento = await prisma.$transaction(async (tx) => conContestoInTransazione(tx, async () => {
     const copia = await tx.documento.create({
       data: {
         tenantId,
@@ -113,7 +113,7 @@ export async function archiviaLetteraIncaricoFirmata(params: {
       data: { fileFirmatoUrl: caricato.url, fileFirmatoHash },
     });
     return copia;
-  });
+  }));
   return { documentoId: documento.id, url: caricato.url, nome };
 }
 
@@ -155,7 +155,7 @@ export async function archiviaLetteraIncaricoControfirmata(params: {
   const caricato = await uploadDocumento(nome, pdf.toString('base64'), tenantId);
   if (!caricato.ok) throw new Error('Copia controfirmata della lettera non caricata.');
 
-  const documento = await prisma.$transaction(async (tx) => {
+  const documento = await prisma.$transaction(async (tx) => conContestoInTransazione(tx, async () => {
     const copia = await tx.documento.create({
       data: {
         tenantId,
@@ -178,7 +178,7 @@ export async function archiviaLetteraIncaricoControfirmata(params: {
       data: { fileFirmatoUrl: caricato.url, fileFirmatoHash: crypto.createHash('sha256').update(pdf).digest('hex') },
     });
     return copia;
-  });
+  }));
   return { documentoId: documento.id, url: caricato.url, nome };
 }
 

@@ -39,6 +39,8 @@ const stato = {
   /** Le `update` sul progetto: servono a provare QUALE incarico viene attivato. */
   progettiAggiornati: [] as any[],
   documentiCreati: [] as any[],
+  /** Regola 1 — i `set_config` del tenant nelle transazioni interattive, con quanti documenti c'erano già. */
+  contestiTransazione: [] as { tenantId: unknown; documentiPrima: number }[],
   otpAggiornati: [] as any[],
   richiesteModificaCreate: [] as any[],
   notifiche: [] as any[],
@@ -129,6 +131,11 @@ vi.mock('./util/prismaClient.js', async importOriginal => {
       },
     },
     $transaction: async (fn: any) => (typeof fn === 'function' ? fn(finto) : Promise.all(fn)),
+    // `conContestoInTransazione` imposta il tenant con un `set_config` sulla transazione.
+    $executeRaw: async (_testo: TemplateStringsArray, tenantId: unknown) => {
+      stato.contestiTransazione.push({ tenantId, documentiPrima: stato.documentiCreati.length });
+      return 1;
+    },
   };
 
   return { ...reale, prisma: finto, prismaAmministrativo: () => finto };
@@ -278,6 +285,7 @@ beforeEach(() => {
   stato.firmeAggiornate = [];
   stato.progettiAggiornati = [];
   stato.documentiCreati = [];
+  stato.contestiTransazione = [];
   stato.otpAggiornati = [];
   stato.richiesteModificaCreate = [];
   stato.notifiche = [];
@@ -667,6 +675,10 @@ describe('Punto 2 — verify-otp-and-sign genera il verbale di firma', () => {
     ]));
     const copia = stato.documentiCreati.find((documento) => documento.tipo === 'firmato');
     expect(res.json().seal.fileUrl).toBe(copia.fileUrl);
+    // Regola 1 — la copia firmata nasce in una transazione interattiva: senza il tenant
+    // impostato prima, con la RLS forzata la INSERT del documento viene rifiutata.
+    const indiceCopia = stato.documentiCreati.indexOf(copia);
+    expect(stato.contestiTransazione).toContainEqual({ tenantId: TENANT_STUDIO, documentiPrima: indiceCopia });
     expect(stato.firmeAggiornate).toContainEqual(expect.objectContaining({
       data: expect.objectContaining({ fileFirmatoUrl: copia.fileUrl, fileFirmatoHash: expect.stringMatching(/^[\da-f]{64}$/) }),
     }));
