@@ -83,6 +83,9 @@ function voci(tenant: Riga[], credenziali: Riga[]): Voce[] {
   for (const riga of credenziali) {
     const vecchio = riga.segreto;
     if (typeof vecchio !== 'string' || vecchio === '') continue;
+    // La chiave Claude dell'AI Studio ha la sua cifratura (AI_CREDENTIALS_ENCRYPTION_KEY,
+    // `modules/ai/providers/claude-settings.ts`) e si rilegge senza prefisso: qui non si tocca.
+    if (riga.servizio === 'ai_claude') continue;
     const ambito = ambitoServizioEsterno(String(riga.servizio));
     elenco.push({
       tabella: 'credenziale_servizio_esterno',

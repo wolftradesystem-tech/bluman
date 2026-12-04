@@ -109,6 +109,17 @@ describe('cifraSegretiSalvati — i valori già nel database', () => {
     expect(await cifraSegretiSalvati(db, { applica: true })).toMatchObject({ daCifrare: 0, cifrati: 0 });
   });
 
+  it('la chiave Claude dell\u2019AI Studio, già cifrata a parte, non si tocca', async () => {
+    process.env.JWT_SECRET = CHIAVE_A;
+    // `modules/ai/providers/claude-settings.ts` la cifra con AI_CREDENTIALS_ENCRYPTION_KEY e la
+    // rilegge come base64: ricifrata qui, con il prefisso, l'AI non la aprirebbe più.
+    const cifrataDallAi = Buffer.from('iv-tag-e-testo-cifrati').toString('base64');
+    const db = databaseFinto([], [{ id: 'c1', servizio: 'ai_claude', segreto: cifrataDallAi }]);
+
+    expect(await cifraSegretiSalvati(db, { applica: true })).toMatchObject({ daCifrare: 0, cifrati: 0 });
+    expect(db.righe.credenziali[0]!.segreto).toBe(cifrataDallAi);
+  });
+
   it('dopo la rotazione di JWT_SECRET ricifra con la chiave nuova finché la vecchia è fra le precedenti', async () => {
     process.env.JWT_SECRET = CHIAVE_A;
     const db = databaseFinto([{ id: 't1', smtpPass: cifraSegretoTenant('smtpPass', 'pw') }]);
