@@ -12,7 +12,12 @@
    non usa SSH. Un passo una tantum si scrive in `scripts/` e lo lancia la CI, o
    Fabio con il comando esatto.
 3. **Su un server condiviso** non si toccano processi o container di altri
-   progetti. Docker e pm2 solo per nome esatto, mai per sottostringa.
+   progetti. Docker e pm2 solo per nome esatto, mai per sottostringa. Cosa gira
+   su un server (gestionali, processi pm2 con la cartella, porte occupate) lo
+   dice la mappa: il repo privato `mappa` dello stesso account, `server/<alias>.md`,
+   che si aggiunge alla sessione in lettura. La scrive un workflow automatico
+   (METODO §0), mai a mano; se un server manca o la lettura è vecchia, si
+   chiede a Fabio.
 4. **Database:** mai il flag che accetta la perdita di dati in uno script o in
    un workflow (se il push lo chiede, ci si ferma e lo si dice); schema
    compatibile all'indietro (prima si aggiunge, si toglie in una PR successiva),
