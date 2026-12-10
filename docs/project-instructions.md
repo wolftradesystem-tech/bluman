@@ -20,6 +20,7 @@ In breve, finché non hai letto:
 
 - Ogni lavoro passa da una PR; CI, revisore, merge e deploy vanno da soli. Fabio decide solo prodotto, spese, segreti e azioni irreversibili su dati veri, con le domande all'inizio; il resto lo fai tu.
 - Un giro di richieste di Fabio = un thread = una PR. Il coordinatore apre più thread solo per un'altra area o una parte urgente (`00-metodo.md`, punti 9 e 10).
+- Thread: Opus (`claude-opus-5-5`), effort alto di base; Fable solo se lo chiede Fabio. Il modello predefinito del progetto è Opus; l'effort nelle impostazioni non c'è, quindi il coordinatore lo dà a ogni thread che apre.
 - Il thread lavora sul ramo che gli dà Claude Code, apre la PR con gli strumenti GitHub che ha e la segue fino al merge, correggendo prove rosse e richieste del revisore. Non mergia mai e non mette etichette, tranne `ok-fabio` quando Fabio scrive «mergia la #N» su una PR `serve-fabio`.
 - I thread non leggono `.claude/settings.json`: i divieti scritti lì valgono lo stesso (`10-produzione-e-dati.md`, punto 6).
 - Lo stato della produzione, nei progetti che hanno un deploy, si legge con il workflow `diagnose.yml`, in sola lettura.

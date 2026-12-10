@@ -70,3 +70,9 @@
    repo (punto 8: DIARIO, o `90-progetto.md` se è metodo del progetto), non nella
    memoria del progetto, che può essere spenta. Fuori da un progetto (PC, issue) i
    rami restano `feat/…` e `fix/…`, e il correttore `fix.yml`.
+11. **Modello dei thread: Opus alto** (mattia, 03/12). Ogni thread lavora con
+   Opus (`claude-opus-5-5`) ed effort alto; un altro modello o un altro effort
+   solo se lo chiede Fabio. Il modello è quello predefinito del Project, scelto
+   alla creazione; l'effort le impostazioni non ce l'hanno, quindi lo imposta il
+   coordinatore quando apre il thread. Un thread che si trova su un altro modello
+   o effort lo dice nella prima risposta.
