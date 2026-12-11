@@ -6,7 +6,10 @@
 > progetto stanno in `90-progetto.md`, le regole del prodotto in `CLAUDE.md`.
 
 1. **Tutto passa da una PR.** Mai push diretto sul ramo di produzione: il deploy
-   accetta solo il merge di una PR (`deploy.yml`, job `verifica`).
+   accetta solo il merge di una PR (`deploy.yml`, job `verifica`). Un repo nuovo
+   dell'account, anche di servizio (dati, script) aperto da un altro progetto,
+   nasce con CI, revisore e merge automatico: skill `nuovo-cliente`, e per un repo
+   senza app né server `strumenti/nuovo-repo.sh` dello Standard (mattia, 11/12).
 2. **Il tecnico lo decide Claude** e lo dichiara nella PR («Ho deciso da solo»).
    A Fabio si chiede solo: una regola di business non scritta, una spesa,
    un'azione irreversibile su dati veri, un risultato che contraddice la richiesta.
