@@ -40,15 +40,28 @@ jobs:
     timeout-minutes: 5
     outputs:
       runner: ${{ steps.d.outputs.runner }}
+      dove: ${{ steps.d.outputs.dove }}
       livello: ${{ steps.l.outputs.livello }}
       parti: ${{ steps.l.outputs.parti }}
     steps:
+      # Nel fork: il PC principale se è acceso e ha un runner libero, se no il primo runner
+      # «ci» libero, di solito il mini server (scripts/dove.sh dal ramo di produzione: una
+      # PR non sceglie dove gira; mattia, 11/12). Senza lo script, come prima.
       - id: d
         env:
           NEL_FORK: ${{ github.repository == 'wolftradesystem-tech/bluman' }}
+          GH_TOKEN: ${{ github.token }}
+          STATO: ${{ secrets.RUNNER_STATO_TOKEN }}
+          REPO: ${{ github.repository }}
         run: |
           if [[ "$NEL_FORK" == true ]]; then
-            echo 'runner=["self-hosted","ci"]' >> "$GITHUB_OUTPUT"; echo 'gira su: il runner «ci» del PC'
+            if gh api -H 'Accept: application/vnd.github.raw' "repos/$REPO/contents/scripts/dove.sh?ref=main" > "$RUNNER_TEMP/dove.sh" 2>/dev/null \
+               && [[ -s "$RUNNER_TEMP/dove.sh" ]]; then
+              GH_TOKEN="$STATO" bash "$RUNNER_TEMP/dove.sh" >> "$GITHUB_OUTPUT"
+            else
+              echo 'runner=["self-hosted","ci"]' >> "$GITHUB_OUTPUT"; echo 'dove=tutti' >> "$GITHUB_OUTPUT"
+              echo 'gira su: il primo runner «ci» libero (scripts/dove.sh non letto dal ramo di produzione)'
+            fi
           else
             echo 'runner=["ubuntu-latest"]' >> "$GITHUB_OUTPUT"; echo 'gira su: le macchine di GitHub (fuori dal fork)'
           fi
@@ -85,7 +98,10 @@ jobs:
   check:
     needs: dove
     runs-on: ${{ fromJSON(needs.dove.outputs.runner) }}
-    timeout-minutes: 20
+    # Sul PC principale il tempo di sempre; fuori (mini server, più lento: check 54 s
+    # di media contro 13 s, prove fino a 4 minuti contro 24 s, misurato l'11/12) di più,
+    # perché una CI pesante non scada solo per la macchina più lenta.
+    timeout-minutes: ${{ needs.dove.outputs.dove == 'pc' && 20 || 60 }}
     steps:
       - name: cartella di lavoro pulita
         run: |
@@ -127,7 +143,7 @@ jobs:
       matrix:
         parte: ${{ fromJSON(needs.dove.outputs.parti) }}
     runs-on: ${{ fromJSON(needs.dove.outputs.runner) }}
-    timeout-minutes: 40
+    timeout-minutes: ${{ needs.dove.outputs.dove == 'pc' && 40 || 80 }}
     env:
       NODE_ENV: test
     steps:
