@@ -50,18 +50,34 @@ jobs:
   # (server/install-ci-runner.sh); merge, etichette, verifica del deploy e
   # riepilogo sui runner dei server, che non eseguono mai codice delle PR. Mai sulle
   # macchine di GitHub: i minuti gratuiti finiscono e non si pagano (09/11). Il
-  # job resta perché gli altri lo aspettano; col PC spento i job restano in coda.
+  # job resta perché gli altri lo aspettano. `dove` sceglie fra i PC: prima il PC
+  # principale, il mini server solo se il PC è spento o occupato (scripts/dove.sh);
+  # con tutti i PC spenti i job restano in coda.
   dove:
     if: github.repository == 'wolftradesystem-tech/bluman'
     runs-on: [self-hosted, ci]
     timeout-minutes: 2
     outputs:
       runner: ${{ steps.d.outputs.runner }}
+      dove: ${{ steps.d.outputs.dove }}
     steps:
+      # Il PC principale se è acceso e ha un runner libero, se no il primo runner «ci»
+      # libero, di solito il mini server (scripts/dove.sh dal ramo di produzione:
+      # una PR non sceglie dove gira; mattia, 11/12). Senza lo script, come prima.
       - id: d
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATO: ${{ secrets.RUNNER_STATO_TOKEN }}
+          REPO: ${{ github.repository }}
         run: |
-          echo 'runner=["self-hosted","ci"]' >> "$GITHUB_OUTPUT"
-          echo 'gira su: il runner «ci» del PC'
+          if gh api -H 'Accept: application/vnd.github.raw' "repos/$REPO/contents/scripts/dove.sh?ref=main" > "$RUNNER_TEMP/dove.sh" 2>/dev/null \
+             && [[ -s "$RUNNER_TEMP/dove.sh" ]]; then
+            GH_TOKEN="$STATO" bash "$RUNNER_TEMP/dove.sh" >> "$GITHUB_OUTPUT"
+          else
+            echo 'runner=["self-hosted","ci"]' >> "$GITHUB_OUTPUT"
+            echo 'dove=tutti' >> "$GITHUB_OUTPUT"
+            echo 'gira su: il primo runner «ci» libero (scripts/dove.sh non letto dal ramo di produzione)'
+          fi
 
   fix:
     if: github.repository == 'wolftradesystem-tech/bluman'
