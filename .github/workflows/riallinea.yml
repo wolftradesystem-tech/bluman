@@ -1,0 +1,60 @@
+# riallinea.yml di BluMan: unisce la PR di riallineamento col titolare (scripts/riallinea.sh).
+# Quando il titolare pubblica da solo su mariobros1987/bluman, deploy.yml apre in BOZZA la PR
+# che porta upstream/main nel fork con un merge vero (riallinea/<upstream>-<fork>). In bozza
+# il revisore e automerge.sh non la toccano: automerge.sh fa squash, che perderebbe proprio
+# la discendenza da upstream/main (pubblicazione ferma dal 10 al 12/12). Qui, quando la CI
+# del ramo finisce: verde → controlla che la testa sia esattamente il merge di main e
+# upstream/main di adesso, unisce con merge commit e rilancia deploy.yml; rossa → avviso.
+# Sempre il file e lo script di PRODUZIONE (workflow_run gira dal ramo predefinito), e
+# solo nel fork (guardia sul repository): con la pubblicazione arriva anche al titolare.
+# Token: PUBBLICA_TOKEN (classic, `public_repo` e `workflow`), perché il merge può portare
+# file di .github/workflows/ del titolare, che il token del workflow non può scrivere.
+name: riallinea
+
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+
+permissions:
+  contents: read
+  pull-requests: write # solo per togliere la bozza (TOKEN_WORKFLOW)
+
+jobs:
+  unisci:
+    if: >-
+      github.repository == 'wolftradesystem-tech/bluman'
+      && github.event.workflow_run.event == 'pull_request'
+      && github.event.workflow_run.head_repository.full_name == github.repository
+      && startsWith(github.event.workflow_run.head_branch, 'riallinea/')
+      && github.event.workflow_run.conclusion != 'cancelled'
+    runs-on: [self-hosted, ci]
+    timeout-minutes: 10
+    concurrency:
+      group: riallinea-bluman
+      cancel-in-progress: false
+    steps:
+      - name: gh e jq
+        run: |
+          command -v gh >/dev/null && command -v jq >/dev/null || { echo "gh o jq mancano sul runner ci (li installa server/prepara-ci-wsl.sh dello Standard)"; exit 1; }
+      - name: cartella di lavoro pulita
+        run: |
+          [[ "$GITHUB_WORKSPACE" == */_work/* ]] || { echo "cartella inattesa: $GITHUB_WORKSPACE"; exit 1; }
+          find "$GITHUB_WORKSPACE" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+      - uses: actions/checkout@v4
+        with: { ref: main, fetch-depth: 0, persist-credentials: false }
+      - name: Unisci il riallineamento
+        env:
+          GH_TOKEN: ${{ secrets.PUBBLICA_TOKEN }}
+          TOKEN_WORKFLOW: ${{ github.token }}
+          CI_TELEGRAM_TOKEN: ${{ secrets.CI_TELEGRAM_TOKEN }}
+          CI_TELEGRAM_CHAT: ${{ secrets.CI_TELEGRAM_CHAT }}
+          # Come variabili, mai interpolati nello script.
+          RAMO: ${{ github.event.workflow_run.head_branch }}
+          ESITO: ${{ github.event.workflow_run.conclusion }}
+        run: |
+          set -euo pipefail
+          [[ -n "$GH_TOKEN" ]] || { bash scripts/ci-notify.sh "⚠️ bluman: manca il secret PUBBLICA_TOKEN, il riallineamento col titolare non si unisce."; exit 1; }
+          git remote add upstream https://github.com/mariobros1987/bluman.git
+          git remote set-url --push upstream NO_PUSH
+          bash scripts/riallinea.sh --unisci "$RAMO" "$ESITO"
