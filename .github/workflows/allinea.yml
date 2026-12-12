@@ -12,7 +12,8 @@
 #
 # Secret: RUNNER_STATO_TOKEN (lettura dello Standard, lo stesso di dove.sh) e
 # RUNNER_PROBE_TOKEN (push e PR del ramo: con GITHUB_TOKEN CI e revisione non partono,
-# e i file dei workflow non si possono cambiare). Senza uno dei due il job lo dice e si ferma.
+# e i file dei workflow non si possono cambiare). Senza uno dei due il giro salta con un
+# avviso nelle annotazioni del run (job verde: è una mancanza dell'impianto, non del giro).
 # schedule e workflow_dispatch: gira con il file del ramo predefinito, mai con quello di una PR.
 name: allinea
 
@@ -30,7 +31,7 @@ jobs:
   dove:
     if: github.repository == 'wolftradesystem-tech/bluman'
     runs-on: [self-hosted, ci]
-    timeout-minutes: 2
+    timeout-minutes: 5   # su un runner carico la sola preparazione supera il minuto (12/12)
     outputs:
       runner: ${{ steps.d.outputs.runner }}
     steps:
@@ -241,7 +242,9 @@ jobs:
             if [[ -n "$residui" ]]; then echo "<!-- allinea-segni: $(printf '%s' "$residui" | sha256sum | cut -c1-12) -->"; fi
           } > .allinea/corpo.md
           if [[ -n "$PR" ]]; then
-            gh api -X PATCH "repos/$GH_REPO/pulls/$PR" -F body=@.allinea/corpo.md >/dev/null
+            # Anche il titolo: porta la versione, e il freno sulle PR chiuse a mano la legge da lì.
+            gh api -X PATCH "repos/$GH_REPO/pulls/$PR" -f title="Allineamento allo Standard $VERSIONE" \
+              -F body=@.allinea/corpo.md >/dev/null
             gh api "repos/$GH_REPO/issues/$PR/comments" -f body="Allineata allo Standard \`$VERSIONE\`: $(tr '\n' ' ' <<<"$cambiati")" >/dev/null
           else
             gh api "repos/$GH_REPO/pulls" -f title="Allineamento allo Standard $VERSIONE" -f head="$RAMO" \
