@@ -247,7 +247,7 @@ jobs:
     # Non always(): una CI annullata da un commit nuovo non deve dire «rosso».
     if: ${{ !cancelled() }}
     runs-on: ${{ github.repository == 'wolftradesystem-tech/bluman' && fromJSON('["self-hosted","ci"]') || 'ubuntu-latest' }}
-    timeout-minutes: 2
+    timeout-minutes: 5   # su un runner carico la sola preparazione supera il minuto (12/12)
     steps:
       - env:
           DOVE: ${{ needs.dove.result }}

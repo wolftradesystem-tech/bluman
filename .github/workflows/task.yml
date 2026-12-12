@@ -39,7 +39,7 @@ jobs:
           && startsWith(github.event.comment.body, '@claude'))
       )
     runs-on: [self-hosted, ci]
-    timeout-minutes: 2
+    timeout-minutes: 5   # su un runner carico la sola preparazione supera il minuto (12/12)
     outputs:
       runner: ${{ steps.d.outputs.runner }}
       dove: ${{ steps.d.outputs.dove }}
