@@ -17,3 +17,4 @@
 - npm, non pnpm; Node 22 in CI (engines `>=20 <23`); niente `packageManager`, che è un avviso pensato per pnpm (17/11).
 - Il titolare del prodotto è Mario (`mariobros1987`): le regole di business nuove si chiedono a lui tramite Fabio; `LAVORO_RIMANENTE.md` è il suo backlog e resta suo (17/11).
 - Backup fuori dal server: non è del fork; il backup notturno di blusmart.eu è del titolare (`scripts/backup-vps.sh`); `aggiorna-blusmart.sh --applica` ne lancia uno in più prima di toccare il server (17/11, 27/11).
+- Niente `.github/dependabot.yml` (`DEPENDABOT="no"` in `scripts/progetto.env`): con la pubblicazione arriverebbe in `mariobros1987/bluman`, dove accenderebbe Dependabot e la CI coi minuti del titolare. Restano gli avvisi e gli aggiornamenti di sicurezza del fork (`setup-github.sh`). Se il titolare lo vuole, si toglie la riga e lo si rimette dal modello (Claude, scelta prudente dopo la domanda del revisore di #38, 12/12).
