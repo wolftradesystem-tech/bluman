@@ -114,7 +114,12 @@ jobs:
           fi
           bash .standard/strumenti/aggiorna-metodo.sh . --apply > .allinea/comuni.txt 2>&1 || true
           cat .allinea/comuni.txt
-          bash .standard/strumenti/allineamento.sh --segni . > .allinea/segni.txt
+          # --segni c'è dallo Standard della #31: con uno più vecchio, solo i file comuni.
+          if grep -q -- '--segni' .standard/strumenti/allineamento.sh; then
+            bash .standard/strumenti/allineamento.sh --segni . > .allinea/segni.txt
+          else
+            : > .allinea/segni.txt
+          fi
           echo "segni=$(wc -l < .allinea/segni.txt | tr -d ' ')" >> "$GITHUB_OUTPUT"
           cat .allinea/segni.txt
       # Solo se mancano segni nei workflow: Claude porta le righe dai modelli. Niente
@@ -164,7 +169,7 @@ jobs:
           git -c core.hooksPath=/dev/null commit -q -m "chore(standard): allineamento allo Standard $VERSIONE — dal workflow allinea" \
             -m "File: $(tr '\n' ' ' <<<"$cambiati")"
           bash "$RUNNER_TEMP/push-ramo.sh" "$RAMO"
-          residui="$(bash .standard/strumenti/allineamento.sh --segni .)"
+          residui="$(bash .standard/strumenti/allineamento.sh --segni . 2>/dev/null || true)"
           storia="$(git -C .standard log -5 --format='- %s' -- templates strumenti project-instructions.md)"
           {
             echo "## Piano o richiesta"
