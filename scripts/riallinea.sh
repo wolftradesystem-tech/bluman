@@ -130,11 +130,26 @@ $url"
     [[ "$(gh api "repos/$FORK/commits/$sha/check-runs?check_name=$c" --jq '[.check_runs[]] | sort_by(.started_at // "") | last | .conclusion // "pending"')" == success ]] \
       || { log "CI $c non verde su ${sha:0:7}"; exit 0; }
   done
+  # File che portano regole o girano coi secret del fork (workflow, script, regole di
+  # Claude): se il titolare li ha cambiati, il merge non entra da solo. Senza revisore
+  # entrerebbero nel main del fork e girerebbero coi nostri secret (revisore della #34).
+  local regole
+  regole="$(git diff --name-only "$testa" "$sha" -- .github .claude CLAUDE.md scripts | head -n 10 | tr '\n' ' ')"
+  if [[ -n "$regole" ]]; then
+    log "il titolare ha cambiato file che portano regole: $regole"
+    notifica "⚠️ bluman: il riallineamento col titolare cambia workflow, script o regole ($regole). Non lo unisco da solo: serve una sessione che li guardi.
+$url"
+    exit 0
+  fi
 
   # Col token del workflow: un evento suo non fa partire altri workflow (il revisore
   # girerebbe a vuoto su una PR che si unisce subito dopo).
   GH_TOKEN="${TOKEN_WORKFLOW:?}" gh pr ready "$pr" -R "$FORK" >/dev/null
-  gh api -X PUT "repos/$FORK/pulls/$pr/merge" -f merge_method=merge -f sha="$sha" >/dev/null
+  if ! gh api -X PUT "repos/$FORK/pulls/$pr/merge" -f merge_method=merge -f sha="$sha" >/dev/null; then
+    notifica "🔴 bluman: il merge del riallineamento col titolare non è riuscito, la pubblicazione resta ferma. Serve una sessione.
+$url"
+    exit 1
+  fi
   gh api -X DELETE "repos/$FORK/git/refs/heads/$ramo" >/dev/null 2>&1 || true
   log "#$pr unita con merge commit: main discende da upstream/main (${base:0:7}); rilancio la pubblicazione"
   gh workflow run deploy.yml -R "$FORK" --ref main
