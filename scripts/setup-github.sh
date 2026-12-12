@@ -5,6 +5,8 @@
 #   - etichette di esito: review-ok, review-da-correggere, serve-fabio, ok-fabio
 #   - ramo predefinito = ramo di produzione (serve a review.yml)
 #   - cancellazione automatica dei rami dopo il merge, merge squash ammesso
+#   - avvisi e aggiornamenti di sicurezza di Dependabot accesi (12/12): le PR di
+#     sicurezza arrivano subito, fuori dal giro del sabato di .github/dependabot.yml
 # Non crea il secret CLAUDE_CODE_OAUTH_TOKEN: lo stampa come ultimo passo.
 set -Eeuo pipefail
 REPO="$1"; PROD="$2"
@@ -24,6 +26,15 @@ gh api -X PATCH "repos/$REPO" \
   -F delete_branch_on_merge=true \
   -F allow_squash_merge=true >/dev/null
 echo "ramo predefinito: $PROD · rami cancellati dopo il merge"
+
+# Servono i permessi di amministrazione del repo (gh del proprietario). Se GitHub
+# rifiuta (piano, permessi) lo si dice e si va avanti: il resto non dipende da qui.
+if gh api -X PUT "repos/$REPO/vulnerability-alerts" >/dev/null 2>&1 \
+   && gh api -X PUT "repos/$REPO/automated-security-fixes" >/dev/null 2>&1; then
+  echo "Dependabot: avvisi e aggiornamenti di sicurezza accesi"
+else
+  echo "Dependabot: avvisi o aggiornamenti di sicurezza NON accesi (permessi?): Settings → Code security"
+fi
 
 if gh secret list -R "$REPO" | grep -q '^CLAUDE_CODE_OAUTH_TOKEN'; then
   echo "secret CLAUDE_CODE_OAUTH_TOKEN: presente"
