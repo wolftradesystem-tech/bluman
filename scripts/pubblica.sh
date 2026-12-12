@@ -13,6 +13,8 @@
 #                    automatico», d'accordo il titolare): unisce da solo se la pubblicazione
 #                    NON porta migrazioni; se le porta apre o aggiorna la PR, esce con 3 e
 #                    aspetta il «pubblica» di Fabio dopo il backup del DB di Railway.
+#                    Se il titolare ha pubblicato da solo (main del fork non discende da
+#                    upstream/main) esce con 4: deploy.yml lancia scripts/riallinea.sh --apri.
 #   --merge          unisce con `gh pr merge --merge`, a mano, quando Fabio scrive «pubblica»;
 #                    con migrazioni rifiuta senza --backup-fatto, perché Railway applica le
 #                    migrazioni senza fare un backup (regola di 90-progetto.md).
@@ -61,8 +63,8 @@ git fetch --quiet upstream main
 base="$(git rev-parse upstream/main)"; testa="$(git rev-parse origin/main)"
 if [[ "$base" == "$testa" ]]; then log "niente da pubblicare: upstream/main = origin/main (${testa:0:7})"; exit 0; fi
 git merge-base --is-ancestor "$base" "$testa" || {
-  log "origin/main (${testa:0:7}) non discende da upstream/main (${base:0:7}): il titolare ha pubblicato altro. Prima si porta upstream/main nel fork con una PR normale, poi si ripubblica."
-  exit 1
+  log "origin/main (${testa:0:7}) non discende da upstream/main (${base:0:7}): il titolare ha pubblicato altro. Prima si porta upstream/main nel fork (scripts/riallinea.sh --apri, da solo in deploy.yml), poi si ripubblica."
+  exit 4
 }
 
 commit="$(git log --format='- %h %s' "$base..$testa")"

@@ -59,6 +59,23 @@ jobs:
           esito="${PIPESTATUS[0]}"
           # Solo le righe [pubblica] dello script: commit, numero della PR, migrazioni. Niente token.
           righe="$(grep '^\[pubblica\]' "$uscita" | sed 's/^\[pubblica\] //' | tail -n 4)"
+          # Uscita 4: il titolare ha pubblicato da solo e main del fork non discende più dal
+          # suo. Si apre da soli la PR che porta upstream/main nel fork con un merge vero
+          # (scripts/riallinea.sh, mattia 12/12); la unisce riallinea.yml con la CI verde,
+          # e poi rilancia questa pubblicazione.
+          if [[ "$esito" == 4 ]]; then
+            bash scripts/riallinea.sh --apri 2>&1 | tee "$uscita"
+            esito_r="${PIPESTATUS[0]}"
+            righe="$(grep '^\[riallinea\]' "$uscita" | sed 's/^\[riallinea\] //' | tail -n 4)"
+            case "$esito_r" in
+              0) msg="🔄 bluman: il titolare ha pubblicato da solo. Riallineo il fork (merge vero, da solo con la CI verde), poi ripubblico.$a$righe" ;;
+              2) msg="🔴 bluman: il titolare ha pubblicato da solo e il riallineamento ha conflitti. Pubblicazione ferma: serve una sessione.$a$righe" ;;
+              *) msg="🔴 bluman: riallineamento col titolare non riuscito (uscita $esito_r).$a$righe" ;;
+            esac
+            bash scripts/ci-notify.sh "$msg"
+            [[ "$esito_r" == 0 ]]
+            exit
+          fi
           case "$esito" in
             0) msg="📦 bluman pubblicato:$a$righe" ;;
             3) msg="⚠️ bluman: la pubblicazione porta migrazioni dello schema e NON è stata unita. Prima il backup del DB di Railway, poi «pubblica».$a$righe" ;;

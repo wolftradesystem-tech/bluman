@@ -34,7 +34,13 @@ bash scripts/pubblica.sh --merge --backup-fatto   # se la PR porta migrazioni, d
 ```
 - La PR va da `wolftradesystem-tech:main` a `main` di upstream, con l'elenco dei commit, dove arrivano e, **in testa**, l'avviso se cambiano `prisma/migrations`: Railway applica le migrazioni all'avvio del container (`Dockerfile`: `prisma migrate deploy`) senza fare un backup, quindi si unisce solo dopo un backup del DB di produzione. Senza `--backup-fatto` lo script rifiuta.
 - Unione con merge commit (non squash), poi `gh repo sync` riallinea `main` del fork a upstream: altrimenti alla pubblicazione dopo i due rami divergono. Se un'altra PR entra nel fork in quei pochi secondi il sync non riesce, e la pubblicazione dopo si ferma come al punto qui sotto.
-- Se il titolare ha pubblicato altro su upstream, `pubblica.sh` si ferma: prima si porta `upstream/main` nel fork con una PR normale.
+- Se il titolare ha pubblicato altro su upstream (o il sync qui sopra non è riuscito), `pubblica.sh` esce con 4 e parte il riallineamento, sotto.
+
+### Riallineamento col titolare (da solo dal 12/12)
+Quando `main` del fork non discende più da `upstream/main`, serve un **merge vero** di `upstream/main` nel fork: il merge automatico fa squash, che perde proprio la discendenza (pubblicazione ferma dal 10 al 12/12, #33). mattia, 12/12: «sì, automatico».
+- `deploy.yml` lancia `scripts/riallinea.sh --apri`: ramo `riallinea/<upstream>-<fork>` con il merge, PR **in bozza** (in bozza il revisore e `automerge.sh` non la toccano). Con conflitti non apre niente, su Telegram «🔴 … serve una sessione»: la sessione fa lo stesso merge a mano, risolve i conflitti, e la PR si unisce con «Create a merge commit».
+- `riallinea.yml` (alla fine della CI del ramo): verde, e testa uguale **esattamente** al merge di `main` e `upstream/main` di adesso (stessi genitori, stesso albero del merge pulito) → toglie la bozza, unisce con merge commit e rilancia `deploy.yml`. Rossa, o superata da un merge nel frattempo → avviso; la PR superata si chiude e si riapre alla pubblicazione dopo.
+- Il codice che entra è del titolare ed è già in produzione da lui: passa la CI, non il revisore.
 - Vercel: il manuale (`docs/manuale/19-infra-deploy.md`) dice che il deploy da webhook GitHub resta `BLOCKED` e pubblica solo la CLI (`npx vercel --prod`, del titolare). Da misurare alla prima pubblicazione; finché non è misurato, la copia di riserva potrebbe restare indietro.
 
 ## Produzione dello studio (blusmart.eu)
