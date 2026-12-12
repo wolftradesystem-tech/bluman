@@ -9,7 +9,13 @@
    chiaro, si segnala e non si copia. Il `.env` vero non si tocca da una sessione;
    le variabili nuove vanno in `.env.example` con un commento.
 2. **Sui server si passa dai workflow** (deploy, diagnose, backup): una sessione
-   non usa SSH. Un passo una tantum si scrive in `scripts/` e lo lancia la CI, o
+   non usa SSH. Per leggere la produzione la sessione lancia da sola `diagnose.yml`
+   con `gh api` (modi `riepilogo`, `errori`, `cerca`, `query` in sola lettura,
+   `container`, `file`; comandi in testa al file) e ne legge il log, senza PR e
+   senza chiedere a Fabio; dopo una `query`, letto il risultato, cancella il log
+   della run (`gh api -X DELETE …/actions/runs/<id>/logs`): i dati non restano su
+   GitHub. Uno script nuovo solo per ciò che diagnose non sa fare (mattia,
+   12/12). Un passo una tantum si scrive in `scripts/` e lo lancia la CI, o
    Fabio con il comando esatto.
 3. **Su un server condiviso** non si toccano processi o container di altri
    progetti. Docker e pm2 solo per nome esatto, mai per sottostringa. Cosa gira

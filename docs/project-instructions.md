@@ -16,6 +16,8 @@ Referente: Fabio, italiano, risponde dal telefono.
 
 Le regole non stanno in queste istruzioni: stanno nel repo, e valgono per ogni chat e ogni thread di questo progetto. Prima di ogni lavoro aggiungi il repo alla sessione, se non c'è, e leggi `CLAUDE.md` (le regole del prodotto) e `.claude/rules/`: `00-metodo.md` e `10-produzione-e-dati.md` (il metodo comune) e `90-progetto.md` (le differenze di questo). Se queste istruzioni e il repo dicono cose diverse, vale il repo. Il perché delle scelte è in `METODO.md` del repo `standard` dello stesso account.
 
+Server e altri progetti: all'inizio di ogni chat e di ogni thread, anche per una domanda semplice, aggiungi alla sessione in lettura il repo privato `mappa` dello stesso account e leggilo per intero: `server/*.md` (un file per server: processi pm2, cartelle, porte, gestionali, runner, risorse) e `progetti.md` (tutti i repo divisi per mondo). La scrive un workflow automatico ogni 3 ore, mai a mano: è l'elenco vero di server e progetti, e ogni risposta su un server o su un altro progetto parte da lì, non dalla memoria né da queste istruzioni. I suoi valori non si ricopiano nel repo del progetto; se un server manca o la lettura è vecchia, chiedi a Fabio (`10-produzione-e-dati.md`, punto 3).
+
 In breve, finché non hai letto:
 
 - Ogni lavoro passa da una PR; CI, revisore, merge e deploy vanno da soli. Fabio decide solo prodotto, spese, segreti e azioni irreversibili su dati veri, con le domande all'inizio; il resto lo fai tu.

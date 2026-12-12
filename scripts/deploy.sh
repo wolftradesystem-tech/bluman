@@ -66,7 +66,7 @@ log "checkout $NOW"
 # (un .ts del backend spostato in docs/ toglie un file al backend).
 # Gli script comuni sono per nome esatto: un altro file in scripts/ può essere
 # del progetto e servire all'app (per esempio alla build), quindi non è fermo.
-FERMO_RE='(^docs/|\.md$|^\.github/|^\.claude/|/test/|\.test\.ts$|^scripts/(push-ramo|review-label|automerge|deploy|rollback|notify|ci-notify|backup|prova-ripristino|diagnose|setup-github|livello|ci-rossa|sentinella)\.sh$|^scripts/deploy\.env\.example$)'
+FERMO_RE='(^docs/|\.md$|^\.github/|^\.claude/|/test/|\.test\.ts$|^scripts/(push-ramo|review-label|automerge|deploy|rollback|notify|ci-notify|backup|prova-ripristino|diagnose|diagnosi-db|setup-github|livello|ci-rossa|sentinella)\.sh$|^scripts/deploy\.env\.example$)'
 # WEB_RE (progetto.env): la cartella dell'interfaccia (es. '^apps/web/'). Vuota =
 # nessuna interfaccia separata: il modo solo-web non esiste (una regex vuota
 # prenderebbe tutto e farebbe passare il backend per web).
@@ -244,3 +244,11 @@ fi
 git tag -f "deploy/$STAMP" "$NOW" >/dev/null
 trap - ERR
 log "FATTO $NOW"
+
+# 10. l'utente del database che può solo leggere, per diagnose (modo query): si crea
+# o si aggiorna a ogni deploy (riprende le tabelle nuove). Dopo il tag e fuori dal
+# rollback: se non riesce (o non finisce in 2 minuti) il deploy resta buono, lo dice il log.
+if [[ -n "${DB_CONTAINER:-}" && -f "$REPO_DIR/scripts/diagnosi-db.sh" ]]; then
+  timeout 120 bash "$REPO_DIR/scripts/diagnosi-db.sh" --apply 2>&1 | sed 's/^/[diagnosi-db] /' \
+    || log "utente di sola lettura per diagnose non aggiornato (il deploy resta buono)"
+fi
