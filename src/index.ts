@@ -8,7 +8,7 @@ import { cifraSegretiSalvati, descriviRapporto, type ClientSegreti } from './ser
 import { avviaRaccoltaAutomatica } from './scripts/raccogliPosta.js';
 import dotenv from 'dotenv';
 
-dotenv.config();
+dotenv.config({ quiet: true }); // dotenv ≥ 17 scrive una riga a ogni avvio: qui resta muto come prima.
 
 const TENANT_ID = '00000000-0000-0000-0000-000000000001';
 

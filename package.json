@@ -17,12 +17,12 @@
     "@sentry/node": "^10.74.0",
     "@types/nodemailer": "^8.0.1",
     "docxtemplater": "^3.69.3",
-    "dotenv": "^16.4.5",
+    "dotenv": "^18.0.10",
     "exceljs": "^4.4.0",
     "fastify": "^5.12.8",
     "imapflow": "^2.0.2",
     "ioredis": "^6.0.0",
-    "nodemailer": "^9.1.1",
+    "nodemailer": "^10.6.6",
     "pdfkit": "^0.20.1",
     "pg-boss": "^12.38.0",
     "pizzip": "^3.2.0",
@@ -42,7 +42,7 @@
     "simple-git-hooks": "^2.14.0",
     "tsx": "^4.19.0",
     "typescript": "^5.6.0",
-    "vitest": "^4.1.12"
+    "vitest": "^5.1.2"
   },
   "scripts": {
     "test": "vitest run",
