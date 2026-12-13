@@ -23,7 +23,9 @@
    produzione da sola: nessuna sessione chiede «mergia» e nessuna lo fa a mano.
    Il «mergia la #N» di Fabio serve **solo** su una PR `serve-fabio`: allora la
    sessione mette `ok-fabio` (arriva su Telegram) e il merge lo fa il giro
-   automatico. Senza quella richiesta scritta una sessione non mette mai
+   automatico. Il revisore mette `serve-fabio` solo per prodotto, spese, segreti
+   e azioni irreversibili su dati veri; runner, rete, revisione saltata e thread
+   chiusi li riprende da solo il sistema (mattia, 13/12). Senza quella richiesta scritta una sessione non mette mai
    `ok-fabio`; le altre etichette le mette il revisore (Fabio, 11/11).
 6. **Quello che Claude può fare, non lo fa Fabio.** A Fabio restano segreti,
    spese, impostazioni dell'account, decisioni di prodotto, e i passi che i
@@ -66,7 +68,8 @@
    stesso ramo si scrivono addosso); non si rinomina. Il thread apre la PR con gli
    strumenti GitHub che ha, la segue e corregge lui prove rosse e richieste del
    revisore; i giri li conta lo Standard (2 per motivo, poi `serve-fabio`), e se il
-   thread non manda un commit entro un'ora la sentinella mette `serve-fabio`. I
+   thread non manda un commit entro un'ora la sentinella passa la PR a `fix.yml`
+   per i giri che restano. I
    conflitti li allinea `fix.yml`: prima di ogni push il thread aggiorna il ramo.
    Mai merge (nemmeno «Merge it»), force-push o etichette diverse da `ok-fabio`
    (punto 5): il merge resta di `automerge.sh`. Decisioni e «ricorda che…» vanno nel

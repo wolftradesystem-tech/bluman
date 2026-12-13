@@ -36,3 +36,11 @@
    suite intera non si lancia in locale (la fa la CI). Un divieto che un progetto
    aggiunge in `settings.json` (un file di config vero, una cartella di dati) si
    scrive anche nei «Vincoli assoluti» del suo `CLAUDE.md`.
+7. **Librerie = anche falle** (mattia, 13/12). Quando si parla di librerie
+   (aggiornamenti, stato, «sono aggiornate?») si guardano sempre anche gli avvisi
+   di sicurezza, non solo le versioni nuove: la issue «Sicurezza: librerie
+   vulnerabili (R-10)» del repo, che il controllo settimanale di Sicurezza apre e
+   chiude da solo, e per una lettura fresca `pnpm audit --prod`. Una libreria
+   all'ultima minore può avere una falla, anche in una sotto-dipendenza. Si
+   correggono con un override sulle sole versioni vulnerabili; una maggiore con
+   una sua PR, o resta scritta nella issue col perché.

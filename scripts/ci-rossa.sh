@@ -11,7 +11,8 @@
 #     (rete, runner, tempo scaduto), rilancia le sole parti fallite;
 #   - oltre: serve-fabio e avviso Telegram.
 #   - ramo di un thread (dal 27/11, ramo_thread): niente fix.yml, corregge il thread; qui si contano
-#     i giri e oltre MAX_GIRI serve-fabio.
+#     i giri e oltre MAX_GIRI serve-fabio. Se il thread non risponde, la sentinella passa la PR
+#     a fix.yml («**Sentinella — correttore al posto del thread**», 13/12): da lì come un ramo qualsiasi.
 # Giri contati dai commenti «**Correzione delle prove — giro N**», che scrive fix.yml.
 set -Eeuo pipefail
 PR="$1"; RUN="$2"
@@ -89,13 +90,16 @@ conta() { gh api --paginate "repos/$GH_REPO/issues/$PR/comments" --jq \
 # scriverebbero addosso). Qui si conta il giro con un commento, uno per run (lo script
 # lo chiamano sia automerge.yml sia la sentinella), e oltre MAX_GIRI serve-fabio. Se
 # il thread non manda un commit, se ne accorge la sentinella (ATTESA_THREAD).
-if ramo_thread "$ramo"; then
+passata="$(gh api --paginate "repos/$GH_REPO/issues/$PR/comments" --jq \
+  '[.[] | select(.user.type == "Bot" and (.body | startswith("**Sentinella — correttore al posto del thread**")))] | length' \
+  | awk '{s+=$1} END {print s+0}')"
+if ramo_thread "$ramo" && (( passata == 0 )); then
   (( $(conta "(run $RUN)") == 0 )) || { log "run $RUN già segnalato al thread"; exit 0; }
   giri="$(conta "— thread")"
   if (( giri < MAX_GIRI )); then
     log "ramo di un thread: corregge il thread, giro $((giri + 1)) di $MAX_GIRI"
     gh pr comment "$PR" --body "**Correzione delle prove — thread, giro $((giri + 1)) di $MAX_GIRI (run $RUN)**
-Prove rosse: le corregge il thread che ha scritto questa PR, sullo stesso ramo. Se non arriva un commit nuovo, la sentinella mette serve-fabio." >/dev/null
+Prove rosse: le corregge il thread che ha scritto questa PR, sullo stesso ramo. Se entro un'ora non arriva un commit nuovo, la sentinella passa la PR al correttore del server (\`fix.yml\`)." >/dev/null
     exit 0
   fi
 else
@@ -110,7 +114,7 @@ labels="$(jq -r '[.labels[].name] | join(",")' <<<"$pr")"
 [[ ",$labels," == *",serve-fabio,"* ]] && { log "già serve-fabio"; exit 0; }
 log "prove ancora rosse dopo $giri correzioni: serve-fabio"
 gh api -X POST "repos/$GH_REPO/issues/$PR/labels" -f "labels[]=serve-fabio" >/dev/null
-gh pr comment "$PR" --body "**Ferma: prove ancora rosse dopo $giri correzioni automatiche.** Run: $(gh api "repos/$GH_REPO/actions/runs/$RUN" --jq .html_url). Una correzione (anche chiesta a Claude Code su questa PR) fa ripartire tutto con un commit nuovo." >/dev/null
+gh pr comment "$PR" --body "**Ferma: prove ancora rosse dopo $giri correzioni automatiche.** Run: $(gh api "repos/$GH_REPO/actions/runs/$RUN" --jq .html_url). Non è un «mergia»: con le prove rosse il merge non parte. Serve una correzione (chiedila a Claude Code su questa PR): un commit nuovo fa ripartire tutto." >/dev/null
 bash scripts/ci-notify.sh "🔴 $NOME: prove rosse anche dopo le correzioni automatiche
 #$PR $(jq -r .title <<<"$pr")
 $(jq -r .html_url <<<"$pr")"

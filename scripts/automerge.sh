@@ -11,7 +11,8 @@
 # Nessuna area aspetta Fabio (deciso da Fabio il 03/11, ribadito il 04/11):
 # backend, schema, motore, interfaccia e automazione si mergiano con CI e revisione verdi.
 # Fabio serve solo quando il revisore mette serve-fabio (decisione di prodotto,
-# spesa, dati veri, piano mancante, revisione saltata): lì Fabio dice in chat
+# spesa, segreto o impostazione dell'account, dati veri; revisione senza esito anche
+# dopo i rilanci della sentinella; 13/12): lì Fabio dice in chat
 # «mergia la #N» e una sessione di Claude mette ok-fabio. Un commit nuovo toglie
 # tutte le etichette di esito (automerge.yml, job reset).
 set -Eeuo pipefail
@@ -90,7 +91,7 @@ if [[ "$mergeable" == false ]]; then
   elif ! has serve-fabio; then
     log "conflitto ancora dopo $giri allineamenti: serve-fabio"
     gh api -X POST "repos/$GH_REPO/issues/$PR/labels" -f "labels[]=serve-fabio" >/dev/null
-    gh pr comment "$PR" --body "**Ferma: conflitto con $PROD che l'allineamento automatico non ha risolto in $giri giri.** Va risolto a mano (anche chiedendolo a Claude Code su questa PR)." >/dev/null
+    gh pr comment "$PR" --body "**Ferma: conflitto con $PROD che l'allineamento automatico non ha risolto in $giri giri.** Non è un «mergia»: con un conflitto il merge non parte. Va risolto (chiedilo a Claude Code su questa PR)." >/dev/null
     bash scripts/ci-notify.sh "🔴 $NOME: PR in conflitto, non si mergia da sola
 #$PR $(jq -r .title <<<"$pr")
 $(jq -r .html_url <<<"$pr")"

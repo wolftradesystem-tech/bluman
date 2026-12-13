@@ -19,8 +19,12 @@
 #      di ATTESA_FIX minuti: rilancia il correttore (con i giri di review-label.sh);
 #   Rami dei thread (Projects di Claude Code, dal 27/11, ramo_thread): il correttore è il thread che
 #   ha scritto la PR, non fix.yml. Ai punti 3 e 5, se il thread non manda un commit
-#   entro ATTESA_THREAD minuti dalla richiesta, serve-fabio e avviso;
-#   6. altrimenti automerge.sh, che mergia se è tutto verde e avvia l'allineamento
+#   entro ATTESA_THREAD minuti dalla richiesta, la PR passa a fix.yml, che fa i giri
+#   che restano (13/12: un thread chiuso non è una decisione di Fabio); senza giri, serve-fabio;
+#   6. revisione senza esito (review-label.sh: «**Revisione senza esito <commit>**», di
+#      solito `dove` fermato su un runner carico): rilancia il run di review, al massimo
+#      RILANCI volte per commit; oltre, review-label.sh mette serve-fabio (13/12);
+#   7. altrimenti automerge.sh, che mergia se è tutto verde e avvia l'allineamento
 #      se c'è un conflitto (un evento perso non lascia la PR ferma).
 # Con GH_TOKEN e GH_REPO. Un errore su una PR non ferma il giro sulle altre.
 set -Eeuo pipefail
@@ -65,12 +69,31 @@ correttori="$( { for st in queued pending waiting in_progress; do
   gh api "repos/$GH_REPO/actions/workflows/fix.yml/runs?status=$st&per_page=50" --jq '.workflow_runs[] | "\(.display_title)\t\(.created_at)"' </dev/null || true
 done; } | sed -nE 's/^fix #([0-9]+)\t/\1\t/p')"
 
-# Il thread che doveva correggere non ha mandato niente: serve Fabio (una volta: poi
-# l'etichetta serve-fabio ferma i punti 3 e 5).
-thread_fermo() {  # thread_fermo <pr> <titolo> <cosa>
-  log "#$1: $3: serve-fabio"
+# Il thread che doveva correggere non ha mandato niente: la PR passa a fix.yml, che fa
+# i giri che restano, contando anche quelli del thread: per le prove i commenti «Correzione
+# delle prove» (compresi «— thread, giro»); per il revisore le sue richieste meno quella
+# ancora aperta (il thread non scrive «Correzione automatica»; revisore di standard#36:
+# contando solo quelle, thread e correttore arrivavano a 3 giri). Il segno nel commento dice a
+# ci-rossa.sh, review-label.sh e a questo script che da lì il ramo non è più del thread.
+# Prima il lancio, poi il segno: un segno senza correttore lascerebbe la PR senza nessuno.
+# Senza giri, serve Fabio (una volta: poi l'etichetta serve-fabio ferma i punti 3 e 5).
+thread_fermo() {  # thread_fermo <pr> <titolo> <cosa> <prove|correzione> [run]
+  local giri
+  if [[ "$4" == prove ]]; then giri="$(quanti "$1" "**Correzione delle prove")" || { non_letti "$1"; return 0; }
+  else giri="$(quanti "$1" "**Revisione automatica — review-da-correggere**")" || { non_letti "$1"; return 0; }; giri=$((giri - 1)); fi
+  if (( giri < MAX_GIRI )); then
+    local lancio=(gh workflow run fix.yml --ref "$PROD" -f pr="$1")
+    [[ "$4" == prove ]] && lancio+=(-f motivo=prove -f run="$5")
+    if "${lancio[@]}" </dev/null; then
+      log "#$1: $3: passa al correttore (giro $((giri + 1)) di $MAX_GIRI)"
+      commenta "$1" "**Sentinella — correttore al posto del thread**
+$3: da qui la PR la corregge il correttore del server (\`fix.yml\`), con i giri che restano. Non serve Fabio. Se il thread torna, prima di un push aggiorna il ramo (00-metodo, punto 10)."
+    else log "#$1: lancio del correttore rifiutato, riprovo al prossimo giro"; fi
+    return 0
+  fi
+  log "#$1: $3, e i giri del correttore sono finiti: serve-fabio"
   gh api -X POST "repos/$GH_REPO/issues/$1/labels" -f "labels[]=serve-fabio" >/dev/null </dev/null || { log "#$1: etichetta non messa"; return 0; }
-  commenta "$1" "**Ferma: $3.** Apri il thread nel progetto e chiedigli di correggere (un commit nuovo fa ripartire tutto), o decidi tu."
+  commenta "$1" "**Ferma: $3, e il correttore ha già fatto i suoi giri.** Non è un «mergia»: serve una correzione (chiedila al thread nel progetto o a Claude Code su questa PR); un commit nuovo fa ripartire tutto."
   bash scripts/ci-notify.sh "🔴 $NOME: #$1 ferma, $3
 ${2:0:120}
 https://github.com/$GH_REPO/pull/$1" </dev/null || true
@@ -78,6 +101,12 @@ https://github.com/$GH_REPO/pull/$1" </dev/null || true
 
 controlla() {  # controlla <pr> <sha> <etichette> <ramo> <titolo>
   local pr="$1" sha="$2" labels="$3" ramo="$4" titolo="$5"
+  # Del thread: un ramo dei thread che la sentinella non ha ancora passato a fix.yml.
+  local thread=no
+  if ramo_thread "$ramo"; then
+    local passata; passata="$(quanti "$pr" "**Sentinella — correttore al posto del thread**")" || { non_letti "$pr"; return 0; }
+    (( passata == 0 )) && thread=si
+  fi
   # 2. Un correttore già in coda o in corso: si aspetta lui (o si avvisa se è fermo).
   local fix; fix="$(awk -F'\t' -v p="$pr" '$1 == p {print $2}' <<<"$correttori" | sort | head -n1)"
   if [[ -n "$fix" ]]; then
@@ -112,11 +141,14 @@ controlla() {  # controlla <pr> <sha> <etichette> <ramo> <titolo>
 
   # 3. CI rossa: il correttore delle prove, una volta per run.
   if [[ "$esito" == failure ]]; then
-    local dopo; dopo="$(ultimo "$pr" "**Correzione delle prove")" || { non_letti "$pr"; return 0; }
+    # La richiesta al thread («— thread, giro») o il giro di fix.yml («— giro»): dopo un
+    # passaggio a fix.yml conta solo il suo, se no il commento del thread lo nasconderebbe.
+    local segno_prove="**Correzione delle prove — giro"; [[ "$thread" == si ]] && segno_prove="**Correzione delle prove — thread"
+    local dopo; dopo="$(ultimo "$pr" "$segno_prove")" || { non_letti "$pr"; return 0; }
     if [[ ",$labels," == *",serve-fabio,"* ]]; then log "#$pr: prove rosse, già serve-fabio"
     elif [[ -n "$dopo" ]] && ! [[ "$dopo" < "$agg" ]]; then
-      if ramo_thread "$ramo" && (( $(minuti_da "$dopo") >= ATTESA_THREAD )); then
-        thread_fermo "$pr" "$titolo" "prove rosse da $(minuti_da "$dopo") minuti e il thread non ha mandato correzioni"
+      if [[ "$thread" == si ]] && (( $(minuti_da "$dopo") >= ATTESA_THREAD )); then
+        thread_fermo "$pr" "$titolo" "prove rosse da $(minuti_da "$dopo") minuti e il thread non ha mandato correzioni" prove "$id"
       else log "#$pr: prove rosse, correttore già passato"; fi
     elif (( $(minuti_da "$agg") < ATTESA_FIX )); then log "#$pr: prove rosse da poco, ci pensa automerge.yml"
     else
@@ -158,10 +190,10 @@ CI $esito (non dice niente sul codice): rilanciata."
   if [[ ",$labels," == *",review-da-correggere,"* && ",$labels," != *",serve-fabio,"* ]]; then
     local chiesto fatto giri
     chiesto="$(ultimo "$pr" "**Revisione automatica — review-da-correggere**")" || { non_letti "$pr"; return 0; }
-    if ramo_thread "$ramo"; then
+    if [[ "$thread" == si ]]; then
       # Un commit nuovo toglie l'etichetta: se c'è ancora, il thread non ha corretto.
       if [[ -n "$chiesto" ]] && (( $(minuti_da "$chiesto") >= ATTESA_THREAD )); then
-        thread_fermo "$pr" "$titolo" "il revisore ha chiesto correzioni $(minuti_da "$chiesto") minuti fa e il thread non ha mandato commit"
+        thread_fermo "$pr" "$titolo" "il revisore ha chiesto correzioni $(minuti_da "$chiesto") minuti fa e il thread non ha mandato commit" correzione
       else log "#$pr: correzioni chieste al thread"; fi
       return 0
     fi
@@ -174,7 +206,34 @@ CI $esito (non dice niente sul codice): rilanciata."
     return 0
   fi
 
-  # 6. Tutto il resto: il controllo del merge (e dei conflitti).
+  # 6. Revisione senza esito: si rilancia il run di review di questo commit. Ogni revisione
+  # senza esito scrive un segno, ogni rilancio un altro: si rilancia solo se i primi sono di
+  # più (il rilancio di prima è finito senza esito) e al massimo RILANCI volte. Il run da
+  # rilanciare: l'ultimo non riuscito (job annullato o fallito), se no l'ultimo.
+  if [[ ",$labels," != *",review-ok,"* && ",$labels," != *",review-da-correggere,"* \
+        && ",$labels," != *",serve-fabio,"* && ",$labels," != *",ok-fabio,"* ]]; then
+    local senza; senza="$(quanti "$pr" "**Revisione senza esito ${sha:0:7}**")" || { non_letti "$pr"; return 0; }
+    if (( senza > 0 )); then
+      local segno="**Sentinella — revisione rilanciata ${sha:0:7}**" fatti rev
+      fatti="$(quanti "$pr" "$segno")" || { non_letti "$pr"; return 0; }
+      if (( senza <= fatti || fatti >= RILANCI )); then log "#$pr: revisione senza esito, rilancio già fatto"; return 0; fi
+      rev="$(gh api "repos/$GH_REPO/actions/workflows/review.yml/runs?head_sha=$sha&per_page=30" --jq '
+        [.workflow_runs[] | select(.event == "pull_request_target")]
+        | if any(.status != "completed") then "attivo"
+          else ((map(select(.conclusion != "success" and .conclusion != "skipped")) | max_by(.created_at) | .id)
+                // (max_by(.created_at) | .id) // "") end' </dev/null)" \
+        || { log "#$pr: run della revisione non letti, la riguardo al prossimo giro"; return 0; }
+      if [[ "$rev" == attivo ]]; then log "#$pr: revisione in corso"
+      elif [[ "$rev" =~ ^[0-9]+$ ]] && gh api -X POST "repos/$GH_REPO/actions/runs/$rev/rerun" >/dev/null </dev/null; then
+        log "#$pr: revisione senza esito, rilancio $((fatti + 1)) di $RILANCI (run $rev)"
+        commenta "$pr" "$segno ($((fatti + 1)) di $RILANCI)
+La revisione di questo commit non ha lasciato un esito: rilanciata (run $rev). Non serve Fabio."
+      else log "#$pr: revisione non rilanciata (run ${rev:-non trovato}), riprovo al prossimo giro"; fi
+      return 0
+    fi
+  fi
+
+  # 7. Tutto il resto: il controllo del merge (e dei conflitti).
   log "#$pr: controllo del merge"
   bash scripts/automerge.sh "$pr" </dev/null || log "#$pr: automerge.sh è uscito con errore"
 }

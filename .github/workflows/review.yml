@@ -212,7 +212,12 @@ jobs:
                con ESITO uguale a una di queste tre parole:
                - `review-da-correggere` SOLO per: un errore nel codice o nei test, una regola violata, un rischio in
                  produzione, una cosa del piano non fatta, o una descrizione che dice il contrario di quello che il codice fa;
-               - `serve-fabio` se serve una decisione di prodotto, una spesa, un'azione irreversibile su dati veri, o se il piano manca;
+               - `serve-fabio` SOLO per una delle quattro cose che restano a Fabio (mattia, 13/12): una decisione di prodotto
+                 non scritta, una spesa, un segreto o un'impostazione dell'account che solo lui può dare, un'azione
+                 irreversibile su dati veri. Scrivi quale nella riga «Domande per Fabio». Tutto il resto lo risolve
+                 il correttore: un piano che manca, un dubbio tecnico, una scelta di Claude discutibile sono
+                 `review-da-correggere` (chi corregge scrive nel corpo la richiesta da cui nasce la PR, senza
+                 togliere niente), mai `serve-fabio`;
                - `review-ok` altrimenti, ANCHE se sono imprecisi solo testi: descrizione della PR, DIARIO, documenti, commenti.
                  Quelli vanno nella riga «Note: …» del commento e non fermano la PR (Fabio, 11/11: due giri persi così).
                  NON sono «solo testi», e fermano come il codice: CLAUDE.md, `.claude/`, `.github/livelli.txt` (portano regole),

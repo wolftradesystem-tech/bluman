@@ -333,17 +333,31 @@ jobs:
             gh pr comment "$PR" --body "**Push rifiutato** da \`scripts/push-ramo.sh\` sul ramo \`$RAMO\`: la correzione non è arrivata. Guarda il run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
             exit 1
           fi
-      # Un correttore che si rompe (tempo scaduto, errore) non lascia la PR ferma in silenzio.
+      # Un correttore che si rompe (tempo scaduto, runner, push rifiutato) non lascia la PR
+      # ferma in silenzio. E non è una decisione di Fabio (mattia, 13/12: «i mergia a mano solo se strettamente
+      # necessari»): se resta un giro si riparte da capo, con il token del workflow (actions:
+      # write qui sopra); il giro nuovo conta come gli altri. Senza giri: serve-fabio e avviso.
       - name: avviso se il correttore si è fermato
         if: failure()
         env:
           GH_TOKEN: ${{ secrets.RUNNER_PROBE_TOKEN || github.token }}
+          TOKEN_RILANCIO: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           PR: ${{ github.event.inputs.pr }}
+          MOTIVO: ${{ github.event.inputs.motivo || 'correzione' }}
+          RUN: ${{ github.event.inputs.run }}
+          GIRO: ${{ steps.pr.outputs.giro }}
           CI_TELEGRAM_TOKEN: ${{ secrets.CI_TELEGRAM_TOKEN }}
           CI_TELEGRAM_CHAT: ${{ secrets.CI_TELEGRAM_CHAT }}
           NOME: "bluman"
         run: |
+          if [[ "$GIRO" =~ ^[0-9]+$ ]] && (( GIRO < 2 )); then
+            lancio=(-f pr="$PR" -f motivo="$MOTIVO"); [[ "$RUN" =~ ^[0-9]+$ ]] && lancio+=(-f run="$RUN")
+            if GH_TOKEN="$TOKEN_RILANCIO" gh workflow run fix.yml --ref "main" "${lancio[@]}"; then
+              gh pr comment "$PR" --body "**Correttore fermato al giro $GIRO**: si riparte da solo con il giro dopo. Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" || true
+              exit 0
+            fi
+          fi
           gh api -X POST "repos/$GH_REPO/issues/$PR/labels" -f "labels[]=serve-fabio" >/dev/null || true
           [[ -f "$RUNNER_TEMP/ci-notify.sh" ]] && bash "$RUNNER_TEMP/ci-notify.sh" "🔴 $NOME: il correttore si è fermato con un errore, la PR è ferma
           #$PR — ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" || true
