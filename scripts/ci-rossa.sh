@@ -3,6 +3,8 @@
 # Le prove di una PR sono rosse: nessuna PR resta ferma in silenzio (Fabio, 10/11:
 # «non voglio più che si blocchi»). Gira in automerge.yml (versione di
 # produzione) quando ci.yml finisce in failure, con GH_TOKEN e GH_REPO.
+#   - prove cadute per il runner (Docker, job senza passi): rilancia le parti fallite,
+#     fino a RILANCI_RUNNER volte, senza correttore (13/12);
 #   - fino a MAX_GIRI volte: lancia il correttore (fix.yml, motivo=prove), che
 #     legge i log del run, corregge sullo stesso ramo o, se il codice non c'entra
 #     (rete, runner, tempo scaduto), rilancia le sole parti fallite;
@@ -29,6 +31,27 @@ run_sha="$(gh api "repos/$GH_REPO/actions/runs/$RUN" --jq .head_sha)"
 [[ "$run_sha" == "$testa" ]] || { log "run di ${run_sha:0:7}, la PR è a ${testa:0:7}: niente"; exit 0; }
 prod="$(jq -r .base.ref <<<"$pr")"
 ramo="$(jq -r .head.ref <<<"$pr")"
+
+# Prove cadute per il runner, non per il codice (13/12: Docker del PC che non apre la
+# porta di un servizio, «address already in use» in «Initialize containers», o un job
+# senza passi). Il correttore non avrebbe niente da correggere e consumerebbe i giri:
+# si rilanciano le sole parti fallite, fino a RILANCI_RUNNER volte per run (il tentativo
+# lo dice GitHub, run_attempt); oltre, si va avanti come per una CI rossa. Conta il primo
+# passo fallito di ogni job, perché dopo un servizio mancato cadono anche le prove; il
+# riassunto `test` non conta, ripete l'esito delle altre. Un job con dei passi ma nessuno
+# in failure (fermato dal suo tempo massimo) è una prova che si pianta: codice.
+RILANCI_RUNNER=2
+caduta="$(gh api "repos/$GH_REPO/actions/runs/$RUN/jobs?filter=latest&per_page=100" --jq '
+  [.jobs[] | select(.conclusion == "failure" and .name != "test")] as $f
+  | if ($f | length) > 0 and ($f | all((.steps // []) as $s | ([$s[] | select(.conclusion == "failure") | .name] | first // "") as $p
+      | ($s | length) == 0 or (["Set up job", "Initialize containers", "Set up runner"] | any(. == $p))))
+    then "runner \($f[0].run_attempt // 1)" else "codice" end')" || caduta=codice
+read -r tipo tentativo <<<"$caduta"
+if [[ "$tipo" == runner ]] && (( ${tentativo:-99} <= RILANCI_RUNNER )); then
+  log "prove cadute per il runner (tentativo $tentativo di $((RILANCI_RUNNER + 1))): rilancio le parti fallite"
+  gh api -X POST "repos/$GH_REPO/actions/runs/$RUN/rerun-failed-jobs" >/dev/null || log "rilancio rifiutato (forse già in corso)"
+  exit 0
+fi
 conta() { gh api --paginate "repos/$GH_REPO/issues/$PR/comments" --jq \
   "[.[] | select(.user.type == \"Bot\" and (.body | startswith(\"**Correzione delle prove\")) and (.body | contains(\"$1\")))] | length" \
   | awk '{s+=$1} END {print s+0}'; }
