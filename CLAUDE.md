@@ -14,7 +14,7 @@ cliente. Il prodotto è del titolare (Mario, `mariobros1987/bluman`); qui, nel f
 
 Stack: Fastify 5 + TypeScript ESM (`src/`: rotte in `src/routes/`, logica in `src/services/`,
 motore in `src/domain/`) · React 19 + Vite (`frontend/`) · PostgreSQL + Prisma 5.22
-(`prisma/schema.prisma`, migrazioni versionate, RLS) · npm, non pnpm · Node 20-22.
+(`prisma/schema.prisma`, migrazioni versionate, RLS) · npm, non pnpm · Node 22.
 
 ## Vincoli assoluti (le 16 regole del titolare, per esteso in ISTRUZIONI_PER_IA.md)
 1. **Isolamento tra studi.** Nel codice che serve una richiesta HTTP si usa `prisma` da
