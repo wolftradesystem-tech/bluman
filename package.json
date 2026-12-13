@@ -79,5 +79,8 @@
     "frontend/**/*.{ts,tsx}": [
       "npx --prefix frontend oxlint --fix"
     ]
+  },
+  "overrides": {
+    "unzipper": "0.12.5"
   }
 }
