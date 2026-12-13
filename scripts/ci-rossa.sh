@@ -3,8 +3,9 @@
 # Le prove di una PR sono rosse: nessuna PR resta ferma in silenzio (Fabio, 10/11:
 # «non voglio più che si blocchi»). Gira in automerge.yml (versione di
 # produzione) quando ci.yml finisce in failure, con GH_TOKEN e GH_REPO.
-#   - prove cadute per il runner (Docker, job senza passi): rilancia le parti fallite,
-#     fino a RILANCI_RUNNER volte, senza correttore (13/12);
+#   - prove cadute per il runner (Docker, job senza passi) o per la rete (git, curl,
+#     pnpm verso GitHub o il registro): rilancia le parti fallite, fino a
+#     RILANCI_RUNNER volte, senza correttore (13/12);
 #   - fino a MAX_GIRI volte: lancia il correttore (fix.yml, motivo=prove), che
 #     legge i log del run, corregge sullo stesso ramo o, se il codice non c'entra
 #     (rete, runner, tempo scaduto), rilancia le sole parti fallite;
@@ -47,8 +48,35 @@ caduta="$(gh api "repos/$GH_REPO/actions/runs/$RUN/jobs?filter=latest&per_page=1
       | ($s | length) == 0 or (["Set up job", "Initialize containers", "Set up runner"] | any(. == $p))))
     then "runner \($f[0].run_attempt // 1)" else "codice" end')" || caduta=codice
 read -r tipo tentativo <<<"$caduta"
-if [[ "$tipo" == runner ]] && (( ${tentativo:-99} <= RILANCI_RUNNER )); then
-  log "prove cadute per il runner (tentativo $tentativo di $((RILANCI_RUNNER + 1))): rilancio le parti fallite"
+# Prove cadute per la rete di GitHub o del registro (13/12, agenda #155: «RPC failed;
+# HTTP 408» in un push, e il correttore non aveva niente da correggere: serve-fabio).
+# Se in OGNI job fallito l'ultima riga di errore del passo fallito è uno di questi, vale
+# come una caduta del runner: stesso rilancio, stesso limite. Solo errori di git, curl e
+# pnpm verso la rete, mai un test rosso (ECONNREFUSED e simili restano «codice»), né un
+# errore di rete di un passo prima, già ripreso («Will retry»).
+RETE='RPC failed; HTTP (408|429|5[0-9][0-9])|requested URL returned error: (408|429|5[0-9][0-9])|Could not resolve host|ERR_PNPM_(META_)?FETCH_FAIL|ERR_SOCKET_TIMEOUT|early EOF|remote end hung up unexpectedly|unexpected disconnect while reading sideband|TLS handshake timeout|SSL_read: Connection reset|Failed to connect to github.com'
+caduta_rete() {
+  local ids id t errori volta=1
+  ids="$(gh api "repos/$GH_REPO/actions/runs/$RUN/jobs?filter=latest&per_page=100" \
+    --jq '.jobs[] | select(.conclusion == "failure" and .name != "test") | "\(.id) \(.run_attempt // 1)"')" || return 1
+  [[ -n "$ids" ]] || return 1
+  while read -r id t; do
+    volta="${t:-1}"
+    # Solo il passo fallito (dall'ultimo «##[group]Run» prima di «Process completed»),
+    # senza il testo dello script (righe [36;1m), i WARN e i tentativi già ripresi:
+    # l'ultima riga di errore prima della fine del passo deve essere di rete.
+    errori="$(gh api "repos/$GH_REPO/actions/jobs/$id/logs" 2>/dev/null | awk '
+      /##\[group\]Run / { n = 0; next }
+      /##\[error\]Process completed with exit code/ { for (i = 1; i <= n; i++) print b[i]; exit }
+      { b[++n] = $0 }' | grep -v '\[36;1m' | grep -viE 'WARN|will retry|retrying' \
+      | grep -iE '(^|[^a-z])(error|fatal|err!|err_pnpm)' | tail -n 1)" || return 1
+    [[ -n "$errori" ]] && grep -qE "$RETE" <<<"$errori" || return 1
+  done <<<"$ids"
+  echo "rete $volta"
+}
+if [[ "$tipo" == codice ]] && rete="$(caduta_rete)"; then read -r tipo tentativo <<<"$rete"; fi
+if [[ "$tipo" == runner || "$tipo" == rete ]] && (( ${tentativo:-99} <= RILANCI_RUNNER )); then
+  log "prove cadute per $([[ "$tipo" == rete ]] && echo "la rete" || echo "il runner") (tentativo $tentativo di $((RILANCI_RUNNER + 1))): rilancio le parti fallite"
   gh api -X POST "repos/$GH_REPO/actions/runs/$RUN/rerun-failed-jobs" >/dev/null || log "rilancio rifiutato (forse già in corso)"
   exit 0
 fi

@@ -105,7 +105,10 @@ fi
 # 2. backup, in ogni modo (anche niente e solo-web)
 if [[ -n "${DB_CONTAINER:-}" ]]; then
   mkdir -p "$BACKUP_DIR"
-  docker exec "$DB_CONTAINER" pg_dump -U "$DB_USER" -d "$DB_NAME" -Fc > "$BACKUP_DIR/$DB_NAME-$STAMP.dump"
+  # Copie solo di root (R-45 di sicurezza, 13/12). L'umask solo per il dump: il resto del
+  # deploy (web, build) deve restare leggibile da nginx. Il chmod sistema le copie di prima.
+  ( umask 077; docker exec "$DB_CONTAINER" pg_dump -U "$DB_USER" -d "$DB_NAME" -Fc > "$BACKUP_DIR/$DB_NAME-$STAMP.dump" )
+  chmod 600 "$BACKUP_DIR"/*.dump
   log "backup $BACKUP_DIR/$DB_NAME-$STAMP.dump ($(du -h "$BACKUP_DIR/$DB_NAME-$STAMP.dump" | cut -f1))"
   ls -1t "$BACKUP_DIR"/*.dump 2>/dev/null | tail -n +"$((KEEP_BACKUPS + 1))" | xargs -r rm -f
 fi

@@ -7,6 +7,9 @@
 # Il dump si scrive in un file .parziale e diventa .dump solo se pg_dump è
 # riuscito e pg_restore lo sa leggere: un dump a metà non conta come backup.
 set -Eeuo pipefail
+# Copie solo di root (R-45 di sicurezza, 13/12): con l'umask di serie nascevano
+# leggibili da tutti. Le cartelle nuove nascono 700, i dump 600.
+umask 077
 # REPO_DIR dall'ambiente quando lo script gira da una copia (backup.yml).
 REPO_DIR="${REPO_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 # shellcheck disable=SC1091
@@ -23,5 +26,7 @@ docker exec "$DB_CONTAINER" pg_dump -U "$DB_USER" -d "$DB_NAME" -Fc > "$F.parzia
 [[ -s "$F.parziale" ]] || { echo "dump vuoto"; exit 1; }
 docker exec -i "$DB_CONTAINER" pg_restore -l < "$F.parziale" >/dev/null || { echo "dump illeggibile"; exit 1; }
 mv "$F.parziale" "$F"
+# Anche le copie scritte prima dell'umask: ripetibile, non cambia chi le legge (root).
+chmod 600 "$DIR"/*.dump
 ls -1t "$DIR"/*.dump | tail -n +"$((TIENI + 1))" | xargs -r rm -f
 echo "ok $F ($(du -h "$F" | cut -f1)), $(ls -1 "$DIR"/*.dump | wc -l) copie in $DIR, $(df -h "$DIR" | awk 'NR==2 {print $4}') liberi sul disco"
