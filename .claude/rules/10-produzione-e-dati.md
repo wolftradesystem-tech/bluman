@@ -16,7 +16,13 @@
    della run (`gh api -X DELETE …/actions/runs/<id>/logs`): i dati non restano su
    GitHub. Uno script nuovo solo per ciò che diagnose non sa fare (mattia,
    12/12). Un passo una tantum si scrive in `scripts/` e lo lancia la CI, o
-   Fabio con il comando esatto.
+   Claude dal PC di mattia. **Dal PC di mattia** (mattia, 16/12): una sessione
+   Remote Control lanciata da una cartella fuori dai repo fa i passi che prima
+   faceva una persona (repo nuovi, `setup-github.sh`, runner «ci» e delle
+   decisioni, token, ssh una tantum sui server nostri della mappa), con le sue
+   chiavi e il suo `gh`, senza leggere chiavi, token o password. Sul server solo
+   i comandi di uno script dello Standard o del progetto, scritti nel thread prima
+   di lanciarli; mai sui server di un cliente o del titolare di un prodotto.
 3. **Su un server condiviso** non si toccano processi o container di altri
    progetti. Docker e pm2 solo per nome esatto, mai per sottostringa. Cosa gira
    su un server (gestionali, processi pm2 con la cartella, porte occupate) lo
@@ -32,7 +38,7 @@
 6. **I divieti valgono anche senza hook.** Le sessioni cloud e i thread dei
    Projects non leggono `.claude/settings.json` (permessi e hook): quello che lì è
    negato resta vietato a mano. Non si leggono `.env` né `dist/`/`node_modules/`,
-   niente `ssh`/`scp`, force-push, `prisma migrate` né `--accept-data-loss`, e la
+   niente `ssh`/`scp` (fuori dal punto 2), force-push, `prisma migrate` né `--accept-data-loss`, e la
    suite intera non si lancia in locale (la fa la CI). Un divieto che un progetto
    aggiunge in `settings.json` (un file di config vero, una cartella di dati) si
    scrive anche nei «Vincoli assoluti» del suo `CLAUDE.md`.

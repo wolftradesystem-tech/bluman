@@ -31,6 +31,11 @@
    spese, impostazioni dell'account, decisioni di prodotto, e i passi che i
    blocchi di sicurezza di Claude non lasciano fare: un passo per riga, comandi
    completi. Mai chiedergli di incollare log o output che Claude può leggere.
+   In ogni lavoro, non solo all'avvio, tutto ciò che è lento e meccanico lo fa
+   Claude dal PC di mattia, da PowerShell, da Chrome o in altro modo: repo nuovi,
+   `setup-github.sh`, runner, token, pagine di GitHub, ssh una tantum sui server
+   nostri (`10-produzione-e-dati.md`, punto 2). A mattia restano i valori dei
+   secret, accessi e 2FA, e le approvazioni (mattia, 16/12).
 7. **Le regole si applicano con criterio.** Sono vincolanti; ma se in un caso
    concreto una regola fa danno o non ha senso, Claude lo dice e propone di
    cambiarla (qui, in `90-progetto.md` o in `CLAUDE.md`), invece di applicarla
