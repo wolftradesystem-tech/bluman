@@ -36,3 +36,11 @@
    sicurezza, non solo le versioni nuove: la issue «Sicurezza: librerie vulnerabili (R-10)» del
    repo e, per una lettura fresca, `pnpm audit --prod`. Si correggono con un override sulle sole
    versioni vulnerabili; una maggiore con una PR sua, o resta scritta nella issue col perché.
+8. **Dati: Storia o Registro**, uguale ovunque, scritto in `ARCHITECTURE.md` per tabella (o tipo
+   di riga). Serve a ricostruire soldi, conti o chi ha fatto cosa? **Storia**: nessun codice o
+   script la cancella (solo Fabio), si archivia, e le liste sono paginate dal server. Altrimenti
+   **Registro** (log, chiamate API, notifiche, eventi di collegamento, token scaduti o revocati):
+   lo cancella il gestionale 60 giorni dopo la scadenza o l'ultimo uso, a lotti, dalla PR che
+   crea la tabella; ciò che è ancora in uso non si tocca, e le letture riuscite ripetute non si
+   registrano. Prima di pulire si verifica che nessun codice usi quelle righe come prova.
+   Eccezioni in `90-progetto.md`, col perché.
