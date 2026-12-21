@@ -1267,3 +1267,50 @@ describe('server — isolamento progetti per ruolo cliente (Fix 4b)', () => {
   });
 });
 
+describe('server — parser JSON con corpo vuoto (Content-Type: application/json, nessun body)', () => {
+  /**
+   * Il parser globale `application/json` (installato da webhooks.ts per trattenere il corpo grezzo
+   * dei webhook) eseguiva `JSON.parse('')` su una richiesta senza body e rispondeva 500
+   * «Unexpected end of JSON input». Un DELETE o una POST senza corpo ma con l'header JSON è
+   * legittimo: deve arrivare alla rotta con `req.body` vuoto (`{}`), non diventare un 500.
+   * Il frontend eludeva il problema togliendo l'header (`conCorpoCoerente`), ma un client esterno
+   * no — e il 500 mascherava anche i 409 legittimi (es. DELETE di un progetto con fatture).
+   */
+  it('DELETE con Content-Type JSON e nessun body non risponde 500', async () => {
+    const { server } = nuovoServer();
+    const res = await server.inject({
+      method: 'DELETE',
+      url: '/progetti/proj-inesistente',
+      headers: { 'content-type': 'application/json' },
+    });
+    // Progetto inesistente → 404; l'importante è che il parser non sia esploso in un 500.
+    expect(res.statusCode).not.toBe(500);
+    expect(res.statusCode).toBe(404);
+  });
+
+  it('POST con Content-Type JSON e nessun body arriva alla rotta come {}-equivalente (non 500)', async () => {
+    const { server } = nuovoServer();
+    const res = await server.inject({
+      method: 'POST',
+      url: '/clienti',
+      headers: { 'content-type': 'application/json' },
+    });
+    // Corpo assente → la rotta di validazione risponde 400 «clienteId/nome obbligatori», non 500.
+    expect(res.statusCode).not.toBe(500);
+    expect(res.statusCode).toBe(400);
+  });
+
+  it('un body JSON vero continua a essere parsato', async () => {
+    const { server } = nuovoServer();
+    const res = await server.inject({
+      method: 'POST',
+      url: '/clienti',
+      headers: { 'content-type': 'application/json' },
+      payload: '{"nome":"Mario Verdi","tipo":"individual"}',
+    });
+    expect(res.statusCode).toBe(201);
+    expect(res.json().nome).toBe('Mario Verdi');
+  });
+});
+
+
