@@ -90,7 +90,14 @@ function installaParserRawWhatsapp(server: FastifyInstance): void {
       try {
         const raw = Buffer.isBuffer(payload) ? payload : Buffer.from(payload);
         if (isRottaWhatsapp(req.url)) rawBodyWhatsapp.set(req, raw);
-        done(null, JSON.parse(raw.toString('utf8')));
+        // Corpo vuoto: una richiesta può dichiarare `Content-Type: application/json` senza
+        // mandare niente (una DELETE, o una POST che non ha nulla da inviare). Il parser di
+        // default di Fastify lo tratta come `{}`; `JSON.parse('')` invece lancia
+        // «Unexpected end of JSON input» e faceva rispondere 500 a una richiesta del tutto
+        // legittima — mascherando anche i 409 delle rotte (es. DELETE di un progetto con
+        // fatture). Si riproduce il comportamento di default: corpo vuoto → `{}`.
+        const testo = raw.toString('utf8');
+        done(null, testo.trim() ? JSON.parse(testo) : {});
       } catch (err) {
         done(err as Error, undefined);
       }
